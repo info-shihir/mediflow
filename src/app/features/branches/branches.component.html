@@ -9,14 +9,16 @@
         Coordinate multi-location inventory, reserve lots at dispatch, and record branch receipts.
       </p>
     </div>
-    <button
-      type="button"
-      (click)="openTransferModal()"
-      class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs"
-    >
-      <mat-icon class="text-sm w-4 h-4">swap_horiz</mat-icon>
-      <span>Stage New Transfer</span>
-    </button>
+    @if (store.checkPermission('transfer:create')) {
+      <button
+        type="button"
+        (click)="openTransferModal()"
+        class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs"
+      >
+        <mat-icon class="text-sm w-4 h-4">swap_horiz</mat-icon>
+        <span>Stage New Transfer</span>
+      </button>
+    }
   </div>
 
   <!-- KPI Metrics -->
@@ -26,8 +28,8 @@
         <span>Active Branches</span>
         <span class="text-base text-teal-600">⌂</span>
       </div>
-      <div class="text-2xl font-black text-slate-900 font-mono mt-1">3</div>
-      <div class="text-[11px] text-slate-400">Dhaka Metropolitan Network</div>
+      <div class="text-2xl font-black text-slate-900 font-mono mt-1">{{ branchRecords().length }}</div>
+      <div class="text-[11px] text-slate-400">From Branch Setup</div>
     </div>
 
     <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
@@ -46,8 +48,8 @@
         <span>Branches with Alerts</span>
         <span class="text-base text-rose-500">⚠</span>
       </div>
-      <div class="text-2xl font-black text-slate-900 font-mono mt-1">2</div>
-      <div class="text-[11px] text-slate-400">Dhanmondi & Mirpur restock</div>
+      <div class="text-2xl font-black text-slate-900 font-mono mt-1">{{ branchesWithAlerts() }}</div>
+      <div class="text-[11px] text-slate-400">Low-stock lines present</div>
     </div>
 
     <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
@@ -148,7 +150,7 @@
                 }
               </td>
               <td class="py-3 px-4 text-right">
-                @if (tr.status !== 'Received') {
+                @if (tr.status !== 'Received' && store.checkPermission('transfer:update')) {
                   <button
                     type="button"
                     (click)="store.receiveTransfer(tr.id)"
@@ -156,7 +158,7 @@
                   >
                     Receive Stock
                   </button>
-                } @else {
+                } @else if (tr.status === 'Received') {
                   <span class="text-slate-400 text-xs">—</span>
                 }
               </td>
@@ -195,17 +197,17 @@
             <div>
               <label class="block font-bold text-slate-700 mb-1">Origin (From) *</label>
               <select formControlName="from" (change)="onOriginChange()" class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
-                <option value="Dhanmondi">Dhanmondi</option>
-                <option value="Uttara">Uttara</option>
-                <option value="Mirpur">Mirpur</option>
+                @for (name of branchNames(); track name) {
+                  <option [value]="name">{{ name }}</option>
+                }
               </select>
             </div>
             <div>
               <label class="block font-bold text-slate-700 mb-1">Destination (To) *</label>
               <select formControlName="to" class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs">
-                <option value="Uttara">Uttara</option>
-                <option value="Mirpur">Mirpur</option>
-                <option value="Dhanmondi">Dhanmondi</option>
+                @for (name of branchNames(); track name) {
+                  <option [value]="name">{{ name }}</option>
+                }
               </select>
             </div>
           </div>

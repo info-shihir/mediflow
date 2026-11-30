@@ -7,7 +7,6 @@ import {
 } from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {PharmacyStore} from '../../core/state/pharmacy-store';
-import {UserRole} from '../../core/models/pharmacy.models';
 import {MatIconModule} from '@angular/material/icon';
 
 interface SalesRow {
@@ -34,8 +33,13 @@ interface SalesRow {
 })
 export class Dashboard {
   readonly store = inject(PharmacyStore);
-  readonly showRoleMenu = signal<boolean>(false);
   readonly tableSearch = signal<string>('');
+
+  readonly roleLabels = computed(() => {
+    const roles = this.store.authRoles();
+    if (!roles.length) return this.store.roleConfig().label;
+    return roles.map((r) => r.replace(/^ROLE_/i, '')).join(', ');
+  });
 
   readonly salesRows = signal<SalesRow[]>([
     {
@@ -89,15 +93,6 @@ export class Dashboard {
   readonly todaySalesAmount = computed(() => {
     return '95.00';
   });
-
-  toggleRoleDropdown() {
-    this.showRoleMenu.update((v) => !v);
-  }
-
-  selectRole(role: UserRole) {
-    this.store.setRole(role);
-    this.showRoleMenu.set(false);
-  }
 
   incrementQty(row: SalesRow) {
     row.quantity++;

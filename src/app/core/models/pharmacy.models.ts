@@ -309,6 +309,55 @@ export interface EmployeeSaveRequest {
   notes?: string;
 }
 
+/** Mirrors backend LookupType enum metadata. */
+export interface LookupTypeView {
+  name: string;
+  code: string;
+  label: string;
+  description: string;
+}
+
+/** Persisted lookup_values row mapped to LookupType. */
+export interface LookupValueRecord {
+  id: number;
+  lookupType: string;
+  lookupTypeCode: string;
+  lookupTypeLabel: string;
+  value: string;
+  sortOrder: number;
+  enabled?: boolean;
+}
+
+export interface LookupValueSaveRequest {
+  id?: number;
+  lookupType: string;
+  value: string;
+  sortOrder?: number;
+}
+
+export interface BranchRecord {
+  id: number;
+  branchCode: string;
+  name: string;
+  address?: string;
+  contactNumber?: string;
+  email?: string;
+  managerName?: string;
+  status: string;
+  notes?: string;
+}
+
+export interface BranchSaveRequest {
+  id?: number;
+  name: string;
+  address?: string;
+  contactNumber?: string;
+  email?: string;
+  managerName?: string;
+  status: string;
+  notes?: string;
+}
+
 export interface FefoBatchSuggestion {
   batchNumber: string;
   sku: string;

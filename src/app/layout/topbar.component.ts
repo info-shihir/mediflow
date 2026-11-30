@@ -44,8 +44,13 @@ export class Topbar {
           access: 'Users',
           reports: 'Reports & Analytics',
           settings: 'Settings',
+          pharmacy: 'Pharmacy Setting',
+          lookup: 'Lookup Setting',
+          branch: 'Branch Setup',
         };
-        this.currentTitle.set(map[url] || 'Pharmacy Overview');
+        // Prefer last path segment for nested settings routes (e.g. settings/branch)
+        const segment = url.split('/').filter(Boolean).pop() || url;
+        this.currentTitle.set(map[segment] || map[url] || 'Pharmacy Overview');
       });
   }
 

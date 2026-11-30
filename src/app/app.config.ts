@@ -1,4 +1,9 @@
-import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import {
+  ApplicationConfig,
+  inject,
+  provideAppInitializer,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import {
   provideHttpClient,
@@ -7,7 +12,10 @@ import {
   withXsrfConfiguration,
   HTTP_INTERCEPTORS,
 } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
+import { tap } from 'rxjs/operators';
 import { AuthInterceptor } from './core/interceptors/auth.interceptor';
+import { PharmacyStore } from './core/state/pharmacy-store';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
@@ -23,5 +31,18 @@ export const appConfig: ApplicationConfig = {
       }),
     ),
     { provide: HTTP_INTERCEPTORS, useClass: AuthInterceptor, multi: true },
+    provideAppInitializer(() => {
+      const store = inject(PharmacyStore);
+      // Restore Spring SESSION cookie + JWT before route guards run
+      return firstValueFrom(
+        store.restoreSession().pipe(
+          tap((ok) => {
+            if (!ok) return;
+            store.loadLiveProfile();
+            store.loadInitialData();
+          }),
+        ),
+      ).catch(() => false);
+    }),
   ],
 };

@@ -1,7 +1,15 @@
-import {ChangeDetectionStrategy, Component, computed, inject, input, output} from '@angular/core';
-import {Router, RouterLink, RouterLinkActive} from '@angular/router';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import {NavigationEnd, Router, RouterLink, RouterLinkActive} from '@angular/router';
+import {filter} from 'rxjs/operators';
 import {PharmacyStore} from '../core/state/pharmacy-store';
-import {UserRole} from '../core/models/pharmacy.models';
 import {MatIconModule} from '@angular/material/icon';
 
 @Component({
@@ -18,6 +26,7 @@ export class Sidebar {
   private readonly router = inject(Router);
   readonly isOpen = input<boolean>(false);
   readonly closeSidebar = output<void>();
+  readonly settingsOpen = signal(false);
 
   readonly displayName = computed(
     () => this.store.currentProfile().name || this.store.roleConfig().name,
@@ -34,12 +43,49 @@ export class Sidebar {
     () => this.store.profileInitials() || this.store.roleConfig().initials || '??',
   );
 
-  onRoleChange(event: Event) {
-    const val = (event.target as HTMLSelectElement).value as UserRole;
-    this.store.setRole(val);
-    if (!this.store.canAccessPage(this.router.url.replace('/', ''))) {
-      this.router.navigate(['/dashboard']);
+  readonly roleLabels = computed(() => {
+    const roles = this.store.authRoles();
+    if (!roles.length) return this.store.roleConfig().label;
+    return roles.map((r) => r.replace(/^ROLE_/i, '')).join(', ');
+  });
+
+  readonly showSettingsMenu = computed(
+    () =>
+      this.store.canAccessPage('pharmacy-setting') ||
+      this.store.canAccessPage('lookup-setting') ||
+      this.store.canAccessPage('branch-setting') ||
+      this.store.canAccessPage('settings'),
+  );
+
+  constructor() {
+    this.router.events
+      .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
+      .subscribe((e) => {
+        if (e.urlAfterRedirects.startsWith('/settings')) {
+          this.settingsOpen.set(true);
+        }
+      });
+    if (this.router.url.startsWith('/settings')) {
+      this.settingsOpen.set(true);
     }
+  }
+
+  toggleSettings() {
+    this.settingsOpen.update((v) => !v);
+  }
+
+  onLogout(event: Event) {
+    event.preventDefault();
+    this.store.logout().subscribe({
+      next: () => {
+        this.closeSidebar.emit();
+        void this.router.navigateByUrl('/login');
+      },
+      error: () => {
+        this.closeSidebar.emit();
+        void this.router.navigateByUrl('/login');
+      },
+    });
   }
 
   onNavigate() {

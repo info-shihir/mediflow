@@ -42,7 +42,8 @@ describe('App Root Component', () => {
     const userName = sidebar?.textContent;
     expect(userName).toContain('Alex Smith');
     expect(userName).toContain('admin@mediflow.io');
-    expect(sidebar?.querySelector('select')).toBeTruthy();
+    // Demo role switcher removed — roles are read-only.
+    expect(sidebar?.querySelector('select')).toBeFalsy();
     expect(sidebar?.querySelector('a[href="/login"]')).toBeTruthy();
 
     // Verify user profile is no longer in topbar

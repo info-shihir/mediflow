@@ -1,6 +1,7 @@
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
 import {provideHttpClient} from '@angular/common/http';
+import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 import {Inventory} from './inventory.component';
 import {PharmacyStore} from '../../core/state/pharmacy-store';
 import {BatchItem} from '../../core/models/pharmacy.models';
@@ -8,6 +9,7 @@ import {BatchItem} from '../../core/models/pharmacy.models';
 describe('Inventory Component FEFO Batch Tracking', () => {
   let component: Inventory;
   let store: InstanceType<typeof PharmacyStore>;
+  let http: HttpTestingController;
 
   const mockBatches: BatchItem[] = [
     {
@@ -83,14 +85,24 @@ describe('Inventory Component FEFO Batch Tracking', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [Inventory],
-      providers: [provideRouter([]), provideHttpClient()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(Inventory);
     component = fixture.componentInstance;
     store = TestBed.inject(PharmacyStore);
+    http = TestBed.inject(HttpTestingController);
 
+    store.applySession({
+      username: 'admin',
+      roles: ['ADMIN'],
+      permissions: ['batch:read', 'batch:create', 'batch:update', 'sale:create'],
+    });
     store.setBatches(mockBatches);
+  });
+
+  afterEach(() => {
+    http.verify();
   });
 
   it('should create the inventory component with default FEFO visualizer mode', () => {
@@ -152,6 +164,13 @@ describe('Inventory Component FEFO Batch Tracking', () => {
   it('should apply 15% promotional FEFO clearance markdown', () => {
     const target = mockBatches[1]; // Azithromycin price 28.0
     component.applyFefoDiscount(target);
+
+    const req = http.expectOne((r) => r.url.includes('/inventory/batch') && r.method === 'PUT');
+    req.flush({
+      success: true,
+      data: {...target, price: 23.8},
+    });
+    http.expectOne((r) => r.url.includes('/opsaudit/log')).flush({success: true, data: []});
 
     const updated = store.batches().find((b) => b.id === target.id);
     expect(updated?.price).toBe(23.8); // 28 * 0.85 = 23.8

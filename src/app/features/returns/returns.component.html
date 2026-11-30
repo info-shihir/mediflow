@@ -9,14 +9,16 @@
             Audit-tracked medicine returns with stock quarantine checks and refund supervisor authorization.
           </p>
         </div>
-        <button
-          type="button"
-          (click)="openReturnModal()"
-          class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs"
-        >
-          <mat-icon class="text-sm w-4 h-4">add</mat-icon>
-          <span>Create Return Request</span>
-        </button>
+        @if (store.checkPermission('return:create')) {
+          <button
+            type="button"
+            (click)="openReturnModal()"
+            class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs"
+          >
+            <mat-icon class="text-sm w-4 h-4">add</mat-icon>
+            <span>Create Return Request</span>
+          </button>
+        }
       </div>
 
       <!-- Regulatory Notice -->
@@ -83,7 +85,7 @@
                     }
                   </td>
                   <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                    @if (ret.status === 'Pending approval') {
+                    @if (ret.status === 'Pending approval' && store.checkPermission('return:update')) {
                       <button
                         type="button"
                         (click)="store.updateReturnStatus(ret.id, 'Refunded')"

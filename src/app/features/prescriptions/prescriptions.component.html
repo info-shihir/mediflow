@@ -9,14 +9,16 @@
         Four-factor clinical verification queue with safety gating prior to medication dispensing.
       </p>
     </div>
-    <button
-      type="button"
-      (click)="openAddModal()"
-      class="px-3.5 py-2 bg-[#0A2623] hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-    >
-      <mat-icon class="text-sm w-4 h-4">add</mat-icon>
-      <span>Register Prescription</span>
-    </button>
+    @if (store.checkPermission('prescription:create')) {
+      <button
+        type="button"
+        (click)="openAddModal()"
+        class="px-3.5 py-2 bg-[#0A2623] hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+      >
+        <mat-icon class="text-sm w-4 h-4">add</mat-icon>
+        <span>Register Prescription</span>
+      </button>
+    }
   </div>
 
   <!-- Clinical Safety Advisory Notice -->
@@ -373,23 +375,25 @@
             <button type="button" (click)="showReviewModal.set(false)" class="px-3 py-1.5 text-slate-600 font-semibold cursor-pointer">Cancel</button>
 
             <div class="flex items-center gap-2">
-              <button
-                type="button"
-                (click)="saveReview(rx.id, reviewNotes.value, outcomeSelect.value)"
-                class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg cursor-pointer transition-colors"
-              >
-                Save Review
-              </button>
+              @if (store.checkPermission('prescription:update')) {
+                <button
+                  type="button"
+                  (click)="saveReview(rx.id, reviewNotes.value, outcomeSelect.value)"
+                  class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg cursor-pointer transition-colors"
+                >
+                  Save Review
+                </button>
 
-              <button
-                type="button"
-                (click)="fulfillWithFefo(rx.id)"
-                [disabled]="rx.status === 'Dispensed'"
-                class="px-4 py-1.5 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-              >
-                <mat-icon class="text-xs w-3.5 h-3.5">verified</mat-icon>
-                <span>Dispense via FEFO</span>
-              </button>
+                <button
+                  type="button"
+                  (click)="fulfillWithFefo(rx.id)"
+                  [disabled]="rx.status === 'Dispensed'"
+                  class="px-4 py-1.5 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                >
+                  <mat-icon class="text-xs w-3.5 h-3.5">verified</mat-icon>
+                  <span>Dispense via FEFO</span>
+                </button>
+              }
             </div>
           </div>
         </div>

@@ -377,15 +377,17 @@
 
           <!-- Checkout CTA Buttons -->
           <div class="space-y-2 pt-2">
-            <button
-              type="button"
-              [disabled]="store.cart().length === 0"
-              (click)="store.completeCheckout(customerSelect.value, paymentSelect.value)"
-              class="w-full py-3 bg-[#0A2623] hover:bg-slate-900 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer"
-            >
-              <mat-icon class="text-base w-4 h-4">task_alt</mat-icon>
-              <span>Complete Sale · ৳ {{ store.cartTotal().toFixed(2) }}</span>
-            </button>
+            @if (store.checkPermission('sale:create')) {
+              <button
+                type="button"
+                [disabled]="store.cart().length === 0"
+                (click)="store.completeCheckout(customerSelect.value, paymentSelect.value)"
+                class="w-full py-3 bg-[#0A2623] hover:bg-slate-900 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer"
+              >
+                <mat-icon class="text-base w-4 h-4">task_alt</mat-icon>
+                <span>Complete Sale · ৳ {{ store.cartTotal().toFixed(2) }}</span>
+              </button>
+            }
 
             @if (store.lastReceipt()) {
               <button

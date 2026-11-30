@@ -1,6 +1,7 @@
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
 import {provideHttpClient} from '@angular/common/http';
+import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 import {StorageZoneHeatmap} from './storage-zone-heatmap.component';
 import {PharmacyStore} from '../../core/state/pharmacy-store';
 import {BatchItem} from '../../core/models/pharmacy.models';
@@ -8,6 +9,7 @@ import {BatchItem} from '../../core/models/pharmacy.models';
 describe('StorageZoneHeatmap Component', () => {
   let component: StorageZoneHeatmap;
   let store: InstanceType<typeof PharmacyStore>;
+  let http: HttpTestingController;
 
   const mockBatches: BatchItem[] = [
     {
@@ -69,14 +71,25 @@ describe('StorageZoneHeatmap Component', () => {
       providers: [
         provideRouter([{path: 'pos', component: StorageZoneHeatmap}]),
         provideHttpClient(),
+        provideHttpClientTesting(),
       ],
     }).compileComponents();
 
     const fixture = TestBed.createComponent(StorageZoneHeatmap);
     component = fixture.componentInstance;
     store = TestBed.inject(PharmacyStore);
+    http = TestBed.inject(HttpTestingController);
 
+    store.applySession({
+      username: 'admin',
+      roles: ['ADMIN'],
+      permissions: ['batch:read', 'batch:update', 'sale:create', 'sale:read'],
+    });
     store.setBatches(mockBatches);
+  });
+
+  afterEach(() => {
+    http.verify();
   });
 
   it('should create the StorageZoneHeatmap component', () => {
@@ -152,8 +165,15 @@ describe('StorageZoneHeatmap Component', () => {
   it('should apply clearance markdown to near-expiry batch', () => {
     const batchBefore = store.batches().find((b) => b.id === 11);
     const originalPrice = batchBefore?.price || 18.0;
+    const discounted = Math.round(originalPrice * 0.8 * 100) / 100;
 
     component.applyBatchMarkdown(11, 20);
+
+    const req = http.expectOne((r) => r.url.includes('/inventory/batch') && r.method === 'PUT');
+    req.flush({
+      success: true,
+      data: {...batchBefore!, price: discounted},
+    });
 
     const batchAfter = store.batches().find((b) => b.id === 11);
     expect(batchAfter?.price).toBeCloseTo(originalPrice * 0.8, 1);

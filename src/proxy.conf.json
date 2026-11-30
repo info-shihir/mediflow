@@ -4,6 +4,7 @@
     "secure": false,
     "changeOrigin": true,
     "logLevel": "info",
-    "ws": false
+    "ws": false,
+    "cookiePathRewrite": "/"
   }
 }

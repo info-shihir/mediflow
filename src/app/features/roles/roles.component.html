@@ -6,6 +6,7 @@
 
   <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
     <!-- Create form: 2/3 -->
+    @if (store.checkPermission('role:create')) {
     <section class="xl:col-span-2 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
       <div class="p-4 border-b border-slate-100">
         <h2 class="text-sm font-bold text-slate-900">Create role</h2>
@@ -122,6 +123,7 @@
         </button>
       </div>
     </section>
+    }
 
     <!-- Role list: 1/3 -->
     <section class="xl:col-span-1 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
@@ -204,22 +206,62 @@
       </div>
 
       <div class="flex-1 overflow-y-auto p-4 space-y-2">
-        @for (group of viewingPermissionGroups(); track group.label) {
-          <div class="rounded-xl border border-slate-200 overflow-hidden">
-            <div class="flex items-center gap-2 px-3 py-2 bg-slate-50">
-              <mat-icon class="text-slate-500 text-base w-4 h-4">{{ group.icon }}</mat-icon>
-              <span class="text-xs font-bold text-slate-800">{{ group.label }}</span>
-            </div>
-            <div class="flex flex-wrap gap-1.5 p-3">
-              @for (perm of group.items; track perm) {
-                <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-mono text-[10px]">
-                  {{ perm }}
-                </span>
-              }
-            </div>
+        @if (editingRoleId() === role.id) {
+          <div class="space-y-2">
+            @for (area of areaStates(); track area.key) {
+              <div class="rounded-xl border border-slate-200 overflow-hidden">
+                <div class="flex items-center justify-between px-3 py-2 bg-slate-50">
+                  <div class="flex items-center gap-2">
+                    <mat-icon class="text-slate-500 text-base w-4 h-4">{{ area.icon }}</mat-icon>
+                    <span class="text-xs font-bold text-slate-800">{{ area.label }}</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="text-[10px] font-bold text-teal-700"
+                    (click)="toggleAreaAll(area)"
+                  >
+                    {{ area.allSelected ? 'Clear' : 'All' }}
+                  </button>
+                </div>
+                <div class="flex flex-wrap gap-1.5 p-3">
+                  @for (item of area.items; track item.name) {
+                    <label
+                      class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] cursor-pointer"
+                      [class.bg-teal-50]="selectedPermissions().has(item.name)"
+                      [class.border-teal-200]="selectedPermissions().has(item.name)"
+                      [class.border-slate-200]="!selectedPermissions().has(item.name)"
+                    >
+                      <input
+                        type="checkbox"
+                        class="accent-teal-700"
+                        [checked]="selectedPermissions().has(item.name)"
+                        (change)="togglePermission(item.name)"
+                      />
+                      <span class="font-mono">{{ item.name }}</span>
+                    </label>
+                  }
+                </div>
+              </div>
+            }
           </div>
-        } @empty {
-          <p class="text-center text-xs text-slate-400 py-8">No permissions.</p>
+        } @else {
+          @for (group of viewingPermissionGroups(); track group.label) {
+            <div class="rounded-xl border border-slate-200 overflow-hidden">
+              <div class="flex items-center gap-2 px-3 py-2 bg-slate-50">
+                <mat-icon class="text-slate-500 text-base w-4 h-4">{{ group.icon }}</mat-icon>
+                <span class="text-xs font-bold text-slate-800">{{ group.label }}</span>
+              </div>
+              <div class="flex flex-wrap gap-1.5 p-3">
+                @for (perm of group.items; track perm) {
+                  <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-mono text-[10px]">
+                    {{ perm }}
+                  </span>
+                }
+              </div>
+            </div>
+          } @empty {
+            <p class="text-center text-xs text-slate-400 py-8">No permissions.</p>
+          }
         }
       </div>
 
@@ -231,13 +273,43 @@
         >
           Close
         </button>
-        <button
-          type="button"
-          class="px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white"
-          (click)="useAsTemplate(role)"
-        >
-          Use in form
-        </button>
+        @if (editingRoleId() === role.id) {
+          <button
+            type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
+            (click)="cancelEditPermissions()"
+            [disabled]="savingPermissions()"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-60"
+            (click)="saveRolePermissions(role)"
+            [disabled]="savingPermissions()"
+          >
+            {{ savingPermissions() ? 'Saving…' : 'Save permissions' }}
+          </button>
+        } @else {
+          @if (store.checkPermission('role:update') || store.hasRole('ADMIN')) {
+            <button
+              type="button"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 text-slate-700 hover:bg-white"
+              (click)="startEditPermissions(role)"
+            >
+              Edit permissions
+            </button>
+          }
+          @if (store.checkPermission('role:create') || store.hasRole('ADMIN')) {
+            <button
+              type="button"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white"
+              (click)="useAsTemplate(role)"
+            >
+              Use in form
+            </button>
+          }
+        }
       </div>
     </div>
   </div>

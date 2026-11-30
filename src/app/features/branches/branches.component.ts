@@ -1,12 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  OnInit,
   computed,
   inject,
   signal,
 } from '@angular/core';
 import {FormBuilder, ReactiveFormsModule, Validators} from '@angular/forms';
 import {PharmacyStore} from '../../core/state/pharmacy-store';
+import {PharmacyApi} from '../../core/services/pharmacy-api';
+import {BranchRecord} from '../../core/models/pharmacy.models';
 import {MatIconModule} from '@angular/material/icon';
 
 @Component({
@@ -16,17 +19,19 @@ import {MatIconModule} from '@angular/material/icon';
   templateUrl: './branches.component.html',
   styleUrls: ['./branches.component.scss'],
 })
-export class Branches {
+export class Branches implements OnInit {
   readonly store = inject(PharmacyStore);
+  private readonly api = inject(PharmacyApi);
   private readonly fb = inject(FormBuilder);
 
   readonly showTransferModal = signal<boolean>(false);
+  readonly branchRecords = signal<BranchRecord[]>([]);
 
   readonly transferForm = this.fb.group({
-    sku: ['MED-004', Validators.required],
-    from: ['Uttara', Validators.required],
-    to: ['Mirpur', Validators.required],
-    batch: ['VC2604', Validators.required],
+    sku: ['', Validators.required],
+    from: ['', Validators.required],
+    to: ['', Validators.required],
+    batch: ['', Validators.required],
     qty: [10, [Validators.required, Validators.min(1)]],
     notes: [''],
   });
@@ -35,18 +40,15 @@ export class Branches {
     return this.store.transfers().filter((t) => t.status !== 'Received').length;
   });
 
-  readonly branchSummary = computed(() => {
-    const branches = [
-      {name: 'Dhanmondi', manager: 'Alex Smith'},
-      {name: 'Uttara', manager: 'Nabila Karim'},
-      {name: 'Mirpur', manager: 'Mahmud Hasan'},
-    ];
+  readonly branchNames = computed(() => this.branchRecords().map((b) => b.name));
 
+  readonly branchSummary = computed(() => {
+    const branches = this.branchRecords();
     return branches.map((b) => {
       const items = this.store.batches().filter((x) => x.branch === b.name);
       return {
         name: b.name,
-        manager: b.manager,
+        manager: b.managerName || '—',
         batchCount: items.length,
         totalStock: items.reduce((s, x) => s + x.stock, 0),
         lowStockCount: items.filter((x) => x.stock <= x.reorder).length,
@@ -54,9 +56,34 @@ export class Branches {
     });
   });
 
+  readonly branchesWithAlerts = computed(
+    () => this.branchSummary().filter((b) => b.lowStockCount > 0).length,
+  );
+
   readonly availableSkus = computed(() => {
     return Array.from(new Set(this.store.batches().map((b) => b.sku)));
   });
+
+  ngOnInit() {
+    this.api.getBranches('', 'Active').subscribe({
+      next: (rows) => {
+        this.branchRecords.set(rows);
+        if (rows.length >= 2) {
+          this.transferForm.patchValue({
+            from: rows[0].name,
+            to: rows[1].name,
+          });
+        } else if (rows.length === 1) {
+          this.transferForm.patchValue({from: rows[0].name, to: rows[0].name});
+        }
+        const skus = this.availableSkus();
+        if (skus.length) {
+          this.transferForm.patchValue({sku: skus[0]});
+          this.onSkuChange();
+        }
+      },
+    });
+  }
 
   getMedNameForSku(sku: string): string {
     return this.store.batches().find((b) => b.sku === sku)?.medicine || sku;

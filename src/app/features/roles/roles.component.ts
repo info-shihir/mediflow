@@ -41,6 +41,12 @@ const AREAS: AreaDef[] = [
   {key: 'returns', label: 'Returns', icon: 'assignment_return', resources: ['return']},
   {key: 'orders', label: 'Orders', icon: 'receipt_long', resources: ['order']},
   {key: 'admin', label: 'Users & roles', icon: 'admin_panel_settings', resources: ['user', 'role', 'session']},
+  {
+    key: 'settings',
+    label: 'Settings',
+    icon: 'settings',
+    resources: ['pharmacy_setting', 'lookup_setting', 'branch_setting'],
+  },
   {key: 'audit', label: 'Audit', icon: 'history', resources: ['audit', 'ops_audit']},
   {key: 'copilot', label: 'Copilot', icon: 'smart_toy', resources: ['copilot']},
 ];
@@ -70,6 +76,9 @@ const RESOURCE_META: Record<string, {label: string; icon: string}> = {
   return: {label: 'Returns', icon: 'assignment_return'},
   ops_audit: {label: 'Ops audit', icon: 'fact_check'},
   copilot: {label: 'Copilot', icon: 'smart_toy'},
+  pharmacy_setting: {label: 'Pharmacy Setting', icon: 'local_pharmacy'},
+  lookup_setting: {label: 'Lookup Setting', icon: 'list_alt'},
+  branch_setting: {label: 'Branch Setup', icon: 'store'},
 };
 
 @Component({
@@ -87,6 +96,8 @@ export class Roles implements OnInit {
   readonly permissions = signal<PermissionView[]>([]);
   readonly loading = signal(false);
   readonly creating = signal(false);
+  readonly savingPermissions = signal(false);
+  readonly editingRoleId = signal<number | null>(null);
   readonly newRoleName = signal('');
   readonly selectedPermissions = signal(new Set<string>());
   readonly expandedAreas = signal(new Set<string>());
@@ -199,10 +210,43 @@ export class Roles implements OnInit {
 
   openRolePermissions(role: RoleView) {
     this.viewingRole.set(role);
+    this.editingRoleId.set(null);
   }
 
   closeRolePermissions() {
     this.viewingRole.set(null);
+    this.editingRoleId.set(null);
+  }
+
+  startEditPermissions(role: RoleView) {
+    this.editingRoleId.set(role.id);
+    this.selectedPermissions.set(new Set(role.permissions));
+  }
+
+  cancelEditPermissions() {
+    this.editingRoleId.set(null);
+  }
+
+  saveRolePermissions(role: RoleView) {
+    const permissions = Array.from(this.selectedPermissions());
+    if (permissions.length === 0) {
+      this.store.showToast('Validation', 'Select at least one permission.', 'warn');
+      return;
+    }
+    this.savingPermissions.set(true);
+    this.api.updateRolePermissions(role.id, permissions).subscribe({
+      next: (updated) => {
+        this.store.showToast('Role updated', `"${updated.name}" permissions saved.`, 'success');
+        this.savingPermissions.set(false);
+        this.editingRoleId.set(null);
+        this.viewingRole.set(updated);
+        this.reload();
+      },
+      error: (err: Error) => {
+        this.store.showToast('Update failed', err.message || 'Could not update role.', 'error');
+        this.savingPermissions.set(false);
+      },
+    });
   }
 
   useAsTemplate(role: RoleView) {

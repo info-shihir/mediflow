@@ -199,14 +199,16 @@
           </div>
 
           <!-- Staging CTA -->
-          <button
-            type="button"
-            (click)="stageStockReceipt(supplierInput.value, invoiceNumInput.value, branchSelect.value)"
-            class="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
-          >
-            <mat-icon class="text-base w-4 h-4">inventory_2</mat-icon>
-            <span>Confirm & Stage Stock Receipt into Ledger</span>
-          </button>
+          @if (store.checkPermission('purchase:create') || store.checkPermission('purchase:update')) {
+            <button
+              type="button"
+              (click)="stageStockReceipt(supplierInput.value, invoiceNumInput.value, branchSelect.value)"
+              class="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+            >
+              <mat-icon class="text-base w-4 h-4">inventory_2</mat-icon>
+              <span>Confirm & Stage Stock Receipt into Ledger</span>
+            </button>
+          }
         </div>
       </div>
     </div>

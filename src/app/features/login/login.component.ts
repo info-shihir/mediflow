@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  OnInit,
   inject,
   signal,
 } from '@angular/core';
@@ -265,7 +266,7 @@ export interface DemoAccount {
     `,
   ],
 })
-export class Login {
+export class Login implements OnInit {
   readonly store = inject(PharmacyStore);
   private readonly router = inject(Router);
   private readonly http = inject(HttpClient);
@@ -274,6 +275,12 @@ export class Login {
   readonly isSubmitting = signal<boolean>(false);
   readonly errorMessage = signal<string>('');
   readonly selectedRole = signal<UserRole>('Admin');
+
+  ngOnInit() {
+    if (this.store.isAuthenticated()) {
+      void this.router.navigateByUrl('/dashboard');
+    }
+  }
 
   readonly demoAccounts: DemoAccount[] = [
     {

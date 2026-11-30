@@ -65,7 +65,7 @@ export class Access implements OnInit {
     return: ['return:'],
     branch: ['transfer:'],
     audit: ['ops_audit:', 'audit:'],
-    settings: ['user:', 'role:'],
+    settings: ['pharmacy_setting:', 'lookup_setting:', 'branch_setting:'],
     reports: ['sale:', 'batch:', 'ops_audit:'],
   };
 
@@ -81,11 +81,10 @@ export class Access implements OnInit {
   }
 
   canManageUsers(): boolean {
-    const perms = this.store.authPermissions();
     return (
-      this.store.authRoles().includes('ADMIN') ||
-      perms.includes('user:create') ||
-      perms.includes('user:read')
+      this.store.hasRole('ADMIN') ||
+      this.store.checkPermission('user:create') ||
+      this.store.checkPermission('user:read')
     );
   }
 
@@ -135,7 +134,7 @@ export class Access implements OnInit {
   isAllowed(role: UserRole, key: string): boolean {
     const backendPermissions = this.store.authPermissions();
     if (backendPermissions && backendPermissions.length > 0) {
-      if (this.store.authRoles().includes('ADMIN')) return true;
+      if (this.store.hasRole('ADMIN') || this.store.checkPermission(key)) return true;
       const prefixes = this.capabilityPrefixes[key] ?? [`${key}:`];
       if (prefixes.length === 0) return true;
       return prefixes.some((prefix) =>
@@ -172,8 +171,4 @@ export class Access implements OnInit {
     return roleMap[role]?.includes(key) || false;
   }
 
-  onRoleChange(e: Event) {
-    const val = (e.target as HTMLSelectElement).value as UserRole;
-    this.store.setRole(val);
-  }
 }

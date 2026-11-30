@@ -18,14 +18,16 @@
             <mat-icon class="text-sm w-4 h-4 text-slate-500">file_download</mat-icon>
             <span>Export Suggestions</span>
           </button>
-          <button
-            type="button"
-            (click)="createSelectedPOs()"
-            class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs"
-          >
-            <mat-icon class="text-sm w-4 h-4">add_shopping_cart</mat-icon>
-            <span>Create Selected PO</span>
-          </button>
+          @if (store.checkPermission('purchase:create')) {
+            <button
+              type="button"
+              (click)="createSelectedPOs()"
+              class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs"
+            >
+              <mat-icon class="text-sm w-4 h-4">add_shopping_cart</mat-icon>
+              <span>Create Selected PO</span>
+            </button>
+          }
         </div>
       </div>
 
@@ -159,13 +161,15 @@
 
         <div class="p-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 bg-slate-50/30">
           <span>{{ selectedCount() }} item(s) selected for procurement</span>
-          <button
-            type="button"
-            (click)="createSelectedPOs()"
-            class="px-3 py-1 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg text-xs"
-          >
-            Create Selected PO →
-          </button>
+          @if (store.checkPermission('purchase:create')) {
+            <button
+              type="button"
+              (click)="createSelectedPOs()"
+              class="px-3 py-1 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg text-xs"
+            >
+              Create Selected PO →
+            </button>
+          }
         </div>
       </div>
 
@@ -217,7 +221,7 @@
                     }
                   </td>
                   <td class="py-3 px-4 text-right">
-                    @if (po.status !== 'Received') {
+                    @if (po.status !== 'Received' && store.checkPermission('purchase:update')) {
                       <button
                         type="button"
                         (click)="store.receivePurchaseOrder(po.id)"
@@ -225,7 +229,7 @@
                       >
                         Mark Received
                       </button>
-                    } @else {
+                    } @else if (po.status === 'Received') {
                       <span class="text-slate-400 text-xs">—</span>
                     }
                   </td>

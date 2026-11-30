@@ -227,16 +227,62 @@
               </a>
             }
 
-            @if (store.canAccessPage('settings')) {
-              <a
-                routerLink="/settings"
-                routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
-                (click)="onNavigate()"
-                class="flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
-              >
-                <mat-icon class="text-lg leading-none w-4 h-4">settings</mat-icon>
-                <span>Settings</span>
-              </a>
+            @if (showSettingsMenu()) {
+              <div class="space-y-1">
+                <button
+                  type="button"
+                  (click)="toggleSettings()"
+                  class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors cursor-pointer"
+                  [class.!bg-white/70]="settingsOpen()"
+                  [class.!text-slate-900]="settingsOpen()"
+                >
+                  <div class="flex items-center gap-3">
+                    <mat-icon class="text-lg leading-none w-4 h-4">settings</mat-icon>
+                    <span class="font-semibold">Settings</span>
+                  </div>
+                  <mat-icon class="text-base w-4 h-4 text-slate-400">
+                    {{ settingsOpen() ? 'expand_more' : 'chevron_right' }}
+                  </mat-icon>
+                </button>
+
+                @if (settingsOpen()) {
+                  <div class="ml-4 pl-2 border-l border-slate-200/80 space-y-0.5">
+                    @if (store.canAccessPage('pharmacy-setting')) {
+                      <a
+                        routerLink="/settings/pharmacy"
+                        routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
+                        (click)="onNavigate()"
+                        class="flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[11px] text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
+                      >
+                        <mat-icon class="text-base leading-none w-3.5 h-3.5">local_pharmacy</mat-icon>
+                        <span>Pharmacy Setting</span>
+                      </a>
+                    }
+                    @if (store.canAccessPage('lookup-setting')) {
+                      <a
+                        routerLink="/settings/lookup"
+                        routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
+                        (click)="onNavigate()"
+                        class="flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[11px] text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
+                      >
+                        <mat-icon class="text-base leading-none w-3.5 h-3.5">list_alt</mat-icon>
+                        <span>Lookup Setting</span>
+                      </a>
+                    }
+                    @if (store.canAccessPage('branch-setting')) {
+                      <a
+                        routerLink="/settings/branch"
+                        routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
+                        (click)="onNavigate()"
+                        class="flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[11px] text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
+                      >
+                        <mat-icon class="text-base leading-none w-3.5 h-3.5">store</mat-icon>
+                        <span>Branch Setup</span>
+                      </a>
+                    }
+                  </div>
+                }
+              </div>
             }
           </nav>
         </div>
@@ -274,36 +320,27 @@
               </div>
             </a>
 
-            <!-- Logout / Switch Station Button -->
+            <!-- Logout -->
             <a
-              routerLink="/login"
-              (click)="onNavigate()"
+              href="/login"
+              (click)="onLogout($event)"
               class="w-7 h-7 flex items-center justify-center rounded-xl bg-slate-100 hover:bg-red-50 text-slate-500 hover:text-red-700 hover:border-red-200 transition-colors shrink-0 cursor-pointer"
-              title="Sign Out / Switch Station"
+              title="Sign out"
               aria-label="Sign out"
             >
               <mat-icon class="text-base w-4 h-4">logout</mat-icon>
             </a>
           </div>
 
-          <!-- Role Selector Strip -->
+          <!-- Assigned roles (read-only) -->
           <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
             <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">Role</span>
-            <div class="relative flex items-center min-w-0 flex-1 justify-end">
-              <select
-                [value]="store.currentRole()"
-                (change)="onRoleChange($event)"
-                class="appearance-none bg-teal-50 hover:bg-teal-100/70 border border-teal-200/80 text-teal-900 font-semibold text-[11px] rounded-lg px-2 py-0.5 pr-5 focus:outline-none focus:ring-1 focus:ring-teal-500 cursor-pointer max-w-full truncate"
-                title="Switch Active Role"
-              >
-                <option value="Admin">Administrator</option>
-                <option value="Pharmacist">Pharmacist</option>
-                <option value="Cashier">Cashier</option>
-                <option value="Inventory">Inventory Manager</option>
-                <option value="BranchManager">Branch Manager</option>
-              </select>
-              <mat-icon class="absolute right-1 text-xs w-3 h-3 text-teal-700 pointer-events-none">expand_more</mat-icon>
-            </div>
+            <span
+              class="bg-teal-50 border border-teal-200/80 text-teal-900 font-semibold text-[11px] rounded-lg px-2 py-0.5 max-w-full truncate"
+              [title]="roleLabels()"
+            >
+              {{ roleLabels() }}
+            </span>
           </div>
         </div>
       </div>

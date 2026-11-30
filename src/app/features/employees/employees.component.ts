@@ -29,7 +29,7 @@ export class Employees implements OnInit {
   readonly formOpen = signal(false);
   readonly editingId = signal<number | null>(null);
 
-  readonly branches = ['Downtown Flagship', 'Dhanmondi', 'Mirpur', 'Gulshan'];
+  readonly branches = signal<string[]>([]);
   readonly designations = [
     'Pharmacist',
     'Assistant Pharmacist',
@@ -46,6 +46,15 @@ export class Employees implements OnInit {
 
   ngOnInit() {
     this.reload();
+    this.api.getBranches('', 'Active').subscribe({
+      next: (rows) => {
+        const names = rows.map((b) => b.name);
+        this.branches.set(names);
+        if (names.length && !this.form.branch) {
+          this.form.branch = names[0];
+        }
+      },
+    });
   }
 
   reload() {
@@ -143,6 +152,19 @@ export class Employees implements OnInit {
     };
   }
 
+  remove(emp: EmployeeRecord) {
+    if (!confirm(`Deactivate employee ${emp.fullName}?`)) return;
+    this.api.deleteEmployee(emp.id).subscribe({
+      next: () => {
+        this.store.showToast('Employee removed', `${emp.fullName} deactivated.`, 'success');
+        this.reload();
+      },
+      error: (err: Error) => {
+        this.store.showToast('Delete failed', err.message, 'error');
+      },
+    });
+  }
+
   private emptyForm(): EmployeeSaveRequest {
     return {
       fullName: '',
@@ -150,7 +172,7 @@ export class Employees implements OnInit {
       phone: '',
       designation: 'Pharmacist',
       department: 'Dispensing',
-      branch: 'Downtown Flagship',
+      branch: this.branches()[0] ?? '',
       joinDate: new Date().toISOString().slice(0, 10),
       status: 'Active',
       linkedUsername: '',

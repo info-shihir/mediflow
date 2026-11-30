@@ -1,6 +1,6 @@
 import {Injectable, inject} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
-import {Observable, catchError, map, of, throwError} from 'rxjs';
+import {Observable, catchError, map, of, switchMap, throwError} from 'rxjs';
 import {
   RoleView,
   PermissionView,
@@ -20,6 +20,11 @@ import {
   LiveProfile,
   ProfileActivityItem,
   ProfileUpdateRequest,
+  LookupTypeView,
+  LookupValueRecord,
+  LookupValueSaveRequest,
+  BranchRecord,
+  BranchSaveRequest,
 } from '../models/pharmacy.models';
 
 interface ApiResponse<T> {
@@ -47,20 +52,55 @@ export class PharmacyApi {
 
   private postData<T>(path: string, body: object): Observable<T | null> {
     return this.http.post<ApiResponse<T>>(`${this.baseUrl}${path}`, body).pipe(
-      map((res) => res?.data ?? null),
+      map((res) => {
+        if (res && res.success === false) {
+          throw new Error(res.message || `Request failed: POST ${path}`);
+        }
+        return res?.data ?? null;
+      }),
       catchError((err) => {
         console.error(`Error POST ${path}:`, err);
-        return of(null);
+        const message =
+          err?.error?.message ||
+          err?.message ||
+          (err?.status ? `HTTP ${err.status}` : null) ||
+          `Request failed: POST ${path}`;
+        return throwError(() => new Error(message));
       }),
     );
   }
 
+  private normalizeBatch(b: BatchItem): BatchItem {
+    return {
+      ...b,
+      id: Number(b.id),
+      stock: Number(b.stock),
+      reorder: Number(b.reorder),
+      price: Number(b.price),
+      cost: Number(b.cost),
+      medicine: b.medicine ?? '',
+      generic: b.generic ?? '',
+      sku: b.sku ?? '',
+      barcode: b.barcode ?? '',
+      batch: b.batch ?? '',
+      branch: b.branch ?? '',
+      expiry: b.expiry ?? '',
+      category: b.category ?? '',
+      supplier: b.supplier ?? '',
+      emoji: b.emoji || '💊',
+    };
+  }
+
   getBatches(): Observable<BatchItem[]> {
-    return this.searchList<BatchItem>('/inventory/batch');
+    return this.searchList<BatchItem>('/inventory/batch').pipe(
+      map((rows) => rows.map((b) => this.normalizeBatch(b))),
+    );
   }
 
   createBatch(batch: Partial<BatchItem>, user: string, role: string): Observable<BatchItem | null> {
-    return this.postData<BatchItem>('/inventory/batch', {...batch, user, role});
+    return this.postData<BatchItem>('/inventory/batch', {...batch, user, role}).pipe(
+      map((created) => (created ? this.normalizeBatch(created) : null)),
+    );
   }
 
   updateBatch(
@@ -77,10 +117,33 @@ export class PharmacyApi {
         role,
       })
       .pipe(
-        map((res) => res?.data ?? null),
+        map((res) => {
+          if (res && res.success === false) {
+            throw new Error(res.message || 'Batch update failed');
+          }
+          return res?.data ? this.normalizeBatch(res.data) : null;
+        }),
         catchError((err) => {
           console.error('Error updating batch:', err);
-          return of(null);
+          const message =
+            err?.error?.message ||
+            err?.message ||
+            (err?.status ? `HTTP ${err.status}` : 'Batch update failed');
+          return throwError(() => new Error(message));
+        }),
+      );
+  }
+
+  deleteBatch(id: number): Observable<boolean> {
+    return this.http
+      .delete<ApiResponse<unknown>>(`${this.baseUrl}/inventory/batch`, {
+        params: {id: String(id)},
+      })
+      .pipe(
+        map((res) => res?.success !== false),
+        catchError((err) => {
+          console.error('Error deleting batch:', err);
+          return of(false);
         }),
       );
   }
@@ -322,9 +385,151 @@ export class PharmacyApi {
   getEmployees(searchTerm = ''): Observable<EmployeeRecord[]> {
     return this.searchList<EmployeeRecord>('/employee/setup', {
       searchTerm,
+      enabled: true,
       page: 0,
       size: 200,
     });
+  }
+
+  deleteEmployee(id: number): Observable<void> {
+    return this.http
+      .delete<ApiResponse<unknown>>(`${this.baseUrl}/employee/setup`, {params: {id: String(id)}})
+      .pipe(
+        map((res) => {
+          if (res && res.success === false) {
+            throw new Error(res.message || 'Could not delete employee');
+          }
+        }),
+        catchError((err) => {
+          const detail =
+            err?.error?.detail ||
+            err?.error?.message ||
+            err?.error?.title ||
+            'Could not delete employee';
+          return throwError(() => new Error(detail));
+        }),
+      );
+  }
+
+  getPharmacySettings(): Observable<{
+    id?: number;
+    name: string;
+    phone: string;
+    address: string;
+    currency: string;
+    lowStockAlerts: boolean;
+    expiryAlerts: boolean;
+    rxVerificationRequired: boolean;
+  }> {
+    return this.http
+      .get<
+        ApiResponse<{
+          id?: number;
+          name: string;
+          phone?: string;
+          address?: string;
+          currency: string;
+          lowStockAlerts: boolean;
+          expiryAlerts: boolean;
+          rxVerificationRequired: boolean;
+        }>
+      >(`${this.baseUrl}/pharmacy/setting`)
+      .pipe(
+        map((res) => {
+          const data = res?.data;
+          if (!data) throw new Error(res?.message || 'Could not load pharmacy settings');
+          return {
+            id: data.id,
+            name: data.name ?? '',
+            phone: data.phone ?? '',
+            address: data.address ?? '',
+            currency: data.currency ?? 'BDT (৳)',
+            lowStockAlerts: Boolean(data.lowStockAlerts),
+            expiryAlerts: Boolean(data.expiryAlerts),
+            rxVerificationRequired: Boolean(data.rxVerificationRequired),
+          };
+        }),
+        catchError((err) => {
+          const detail =
+            err?.error?.detail ||
+            err?.error?.message ||
+            err?.error?.title ||
+            'Could not load pharmacy settings';
+          return throwError(() => new Error(detail));
+        }),
+      );
+  }
+
+  updatePharmacySettings(payload: {
+    name: string;
+    phone?: string;
+    address?: string;
+    currency?: string;
+    lowStockAlerts?: boolean;
+    expiryAlerts?: boolean;
+    rxVerificationRequired?: boolean;
+  }): Observable<{
+    name: string;
+    phone: string;
+    address: string;
+    currency: string;
+    lowStockAlerts: boolean;
+    expiryAlerts: boolean;
+    rxVerificationRequired: boolean;
+  }> {
+    return this.http
+      .put<ApiResponse<{
+        name: string;
+        phone?: string;
+        address?: string;
+        currency: string;
+        lowStockAlerts: boolean;
+        expiryAlerts: boolean;
+        rxVerificationRequired: boolean;
+      }>>(`${this.baseUrl}/pharmacy/setting`, payload)
+      .pipe(
+        map((res) => {
+          const data = res?.data;
+          if (!data) throw new Error(res?.message || 'Could not save pharmacy settings');
+          return {
+            name: data.name ?? '',
+            phone: data.phone ?? '',
+            address: data.address ?? '',
+            currency: data.currency ?? 'BDT (৳)',
+            lowStockAlerts: Boolean(data.lowStockAlerts),
+            expiryAlerts: Boolean(data.expiryAlerts),
+            rxVerificationRequired: Boolean(data.rxVerificationRequired),
+          };
+        }),
+        catchError((err) => {
+          const detail =
+            err?.error?.detail ||
+            err?.error?.message ||
+            err?.error?.title ||
+            'Could not save pharmacy settings';
+          return throwError(() => new Error(detail));
+        }),
+      );
+  }
+
+  deleteBranch(id: number): Observable<void> {
+    return this.http
+      .delete<ApiResponse<unknown>>(`${this.baseUrl}/branch/setup`, {params: {id: String(id)}})
+      .pipe(
+        map((res) => {
+          if (res && res.success === false) {
+            throw new Error(res.message || 'Could not delete branch');
+          }
+        }),
+        catchError((err) => {
+          const detail =
+            err?.error?.detail ||
+            err?.error?.message ||
+            err?.error?.title ||
+            'Could not delete branch';
+          return throwError(() => new Error(detail));
+        }),
+      );
   }
 
   createEmployee(req: EmployeeSaveRequest): Observable<EmployeeRecord> {
@@ -361,6 +566,124 @@ export class PharmacyApi {
     );
   }
 
+  getBranches(searchTerm = '', status = ''): Observable<BranchRecord[]> {
+    return this.searchList<BranchRecord>('/branch/setup', {
+      searchTerm,
+      status: status || null,
+      page: 0,
+      size: 200,
+    });
+  }
+
+  createBranch(req: BranchSaveRequest): Observable<BranchRecord> {
+    return this.http.post<ApiResponse<BranchRecord>>(`${this.baseUrl}/branch/setup`, req).pipe(
+      map((res) => {
+        if (!res?.data) throw new Error(res?.message || 'Could not create branch');
+        return res.data;
+      }),
+      catchError((err) => {
+        const detail =
+          err?.error?.detail ||
+          err?.error?.message ||
+          err?.error?.title ||
+          'Could not create branch';
+        return throwError(() => new Error(detail));
+      }),
+    );
+  }
+
+  updateBranch(req: BranchSaveRequest): Observable<BranchRecord> {
+    return this.http.put<ApiResponse<BranchRecord>>(`${this.baseUrl}/branch/setup`, req).pipe(
+      map((res) => {
+        if (!res?.data) throw new Error(res?.message || 'Could not update branch');
+        return res.data;
+      }),
+      catchError((err) => {
+        const detail =
+          err?.error?.detail ||
+          err?.error?.message ||
+          err?.error?.title ||
+          'Could not update branch';
+        return throwError(() => new Error(detail));
+      }),
+    );
+  }
+
+  getLookupTypes(): Observable<LookupTypeView[]> {
+    return this.http.get<ApiResponse<LookupTypeView[]>>(`${this.baseUrl}/lookup/types`).pipe(
+      map((res) => res?.data ?? []),
+      catchError((err) => {
+        console.error('Error loading lookup types:', err);
+        return of([]);
+      }),
+    );
+  }
+
+  getLookupValues(lookupType?: string): Observable<LookupValueRecord[]> {
+    return this.http
+      .post<ApiResponse<LookupValueRecord[]>>(`${this.baseUrl}/lookup/value/search-list`, {
+        lookupType: lookupType ?? null,
+        page: 0,
+        size: 2000,
+      })
+      .pipe(
+        map((res) => (res?.data ?? []).map((row) => this.normalizeLookupValue(row))),
+        catchError((err) => {
+          console.error('Error loading lookup values:', err);
+          return of([]);
+        }),
+      );
+  }
+
+  createLookupValue(req: LookupValueSaveRequest): Observable<LookupValueRecord> {
+    return this.http.post<ApiResponse<LookupValueRecord>>(`${this.baseUrl}/lookup/value`, req).pipe(
+      map((res) => {
+        if (!res?.data) throw new Error(res?.message || 'Could not create lookup value');
+        return this.normalizeLookupValue(res.data);
+      }),
+      catchError((err) => {
+        const detail =
+          err?.error?.detail ||
+          err?.error?.message ||
+          err?.error?.title ||
+          'Could not create lookup value';
+        return throwError(() => new Error(detail));
+      }),
+    );
+  }
+
+  deleteLookupValue(id: number): Observable<void> {
+    return this.http
+      .delete<ApiResponse<unknown>>(`${this.baseUrl}/lookup/value`, {params: {id: String(id)}})
+      .pipe(
+        map((res) => {
+          if (res && res.success === false) {
+            throw new Error(res.message || 'Could not remove lookup value');
+          }
+        }),
+        catchError((err) => {
+          const detail =
+            err?.error?.detail ||
+            err?.error?.message ||
+            err?.error?.title ||
+            'Could not remove lookup value';
+          return throwError(() => new Error(detail));
+        }),
+      );
+  }
+
+  private normalizeLookupValue(row: LookupValueRecord): LookupValueRecord {
+    return {
+      id: Number(row.id),
+      lookupType: row.lookupType ?? '',
+      lookupTypeCode: row.lookupTypeCode ?? '',
+      lookupTypeLabel: row.lookupTypeLabel ?? '',
+      value: row.value ?? '',
+      sortOrder: Number(row.sortOrder ?? 0),
+      enabled: row.enabled !== false,
+    };
+  }
+
   getRoles(): Observable<RoleView[]> {
     return this.http.get<RoleView[] | ApiResponse<RoleView[]>>(`${this.baseUrl}/admin/roles`).pipe(
       map((res) => this.unwrapList(res).map((r) => this.normalizeRole(r))),
@@ -388,6 +711,25 @@ export class PharmacyApi {
       );
   }
 
+  updateRolePermissions(roleId: number, permissions: string[]): Observable<RoleView> {
+    return this.http
+      .put<RoleView | ApiResponse<RoleView>>(
+        `${this.baseUrl}/admin/roles/${roleId}/permissions`,
+        {permissions},
+      )
+      .pipe(
+        map((res) => this.normalizeRole(this.unwrapOne(res))),
+        catchError((err) => {
+          const detail =
+            err?.error?.detail ||
+            err?.error?.message ||
+            err?.error?.title ||
+            'Could not update role permissions';
+          return throwError(() => new Error(detail));
+        }),
+      );
+  }
+
   getPermissions(): Observable<PermissionView[]> {
     return this.http
       .get<PermissionView[] | ApiResponse<PermissionView[]>>(`${this.baseUrl}/admin/permissions`)
@@ -395,6 +737,63 @@ export class PharmacyApi {
         map((res) => this.unwrapList(res)),
         catchError(() => of([])),
       );
+  }
+
+  ensureCsrf(): Observable<void> {
+    return this.http
+      .get(`${this.baseUrl}/auth/csrf`, {responseType: 'text'})
+      .pipe(
+        map(() => undefined),
+        catchError(() => of(undefined)),
+      );
+  }
+
+  getMe(): Observable<{
+    username: string;
+    roles: string[];
+    permissions: string[];
+    token?: string | null;
+  }> {
+    return this.ensureCsrf().pipe(
+      switchMap(() =>
+        this.http.get<
+          | {
+              username: string;
+              roles: string[] | Set<string>;
+              permissions: string[] | Set<string>;
+              token?: string | null;
+            }
+          | ApiResponse<{
+              username: string;
+              roles: string[] | Set<string>;
+              permissions: string[] | Set<string>;
+              token?: string | null;
+            }>
+        >(`${this.baseUrl}/me`),
+      ),
+      map((res) => {
+        const data = this.unwrapOne(res);
+        const roles = Array.isArray(data.roles)
+          ? data.roles
+          : Array.from((data.roles as Set<string>) ?? []);
+        const permissions = Array.isArray(data.permissions)
+          ? data.permissions
+          : Array.from((data.permissions as Set<string>) ?? []);
+        return {
+          username: data.username,
+          roles: roles.map(String),
+          permissions: permissions.map(String),
+          token: data.token ?? null,
+        };
+      }),
+    );
+  }
+
+  logout(): Observable<void> {
+    return this.http.post<unknown>(`${this.baseUrl}/auth/logout`, {}).pipe(
+      map(() => undefined),
+      catchError(() => of(undefined)),
+    );
   }
 
   getProfile(): Observable<LiveProfile> {

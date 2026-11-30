@@ -122,22 +122,28 @@
             </div>
 
             <!-- Input bar -->
-            <div class="flex items-center gap-2">
-              <input
-                #copilotInput
-                type="text"
-                placeholder="Ask: 'Which medicines need urgent restocking?' or ask drug interaction details..."
-                (keydown.enter)="onSendMessage(copilotInput.value); copilotInput.value = ''"
-                class="flex-1 p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
-              />
-              <button
-                type="button"
-                (click)="onSendMessage(copilotInput.value); copilotInput.value = ''"
-                class="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>Ask ↗</span>
-              </button>
-            </div>
+            @if (store.checkPermission('copilot:use')) {
+              <div class="flex items-center gap-2">
+                <input
+                  #copilotInput
+                  type="text"
+                  placeholder="Ask: 'Which medicines need urgent restocking?' or ask drug interaction details..."
+                  (keydown.enter)="onSendMessage(copilotInput.value); copilotInput.value = ''"
+                  class="flex-1 p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                />
+                <button
+                  type="button"
+                  (click)="onSendMessage(copilotInput.value); copilotInput.value = ''"
+                  class="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>Ask ↗</span>
+                </button>
+              </div>
+            } @else {
+              <p class="text-xs text-slate-500 font-semibold">
+                You do not have permission to use the AI copilot.
+              </p>
+            }
           </div>
         </div>
 

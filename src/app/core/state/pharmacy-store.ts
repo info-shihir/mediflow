@@ -1,7 +1,13 @@
 import {computed, inject} from '@angular/core';
-import {forkJoin} from 'rxjs';
+import {forkJoin, of} from 'rxjs';
+import {catchError, map, tap} from 'rxjs/operators';
 import {signalStore, withState, withComputed, withMethods, patchState} from '@ngrx/signals';
 import {PharmacyApi} from '../services/pharmacy-api';
+import {
+  clearStoredJwt,
+  readStoredJwt,
+  writeStoredJwt,
+} from '../services/auth-session.storage';
 import {
   BatchItem,
   PrescriptionItem,
@@ -27,6 +33,7 @@ import {
   PrescriptionLineRequirement,
   PrescriptionLineFulfillment,
   PrescriptionFulfillmentPlan,
+  LookupValueRecord,
 } from '../models/pharmacy.models';
 
 export interface ToastMessage {
@@ -51,6 +58,16 @@ export interface PharmacySettings {
   lowStockAlerts: boolean;
   expiryAlerts: boolean;
   rxVerificationRequired: boolean;
+}
+
+export interface LookupGroup {
+  /** Frontend / API code (e.g. generics) from LookupType.code */
+  id: string;
+  /** Backend enum name (e.g. GENERICS) */
+  type: string;
+  label: string;
+  description: string;
+  values: LookupValueRecord[];
 }
 
 export interface PharmacyState {
@@ -88,6 +105,7 @@ export interface PharmacyState {
   jwtToken: string;
   copilotMessages: CopilotMessage[];
   settings: PharmacySettings;
+  lookupGroups: LookupGroup[];
   userProfiles: Record<UserRole, UserProfile>;
   liveProfile: LiveProfile | null;
   profileActivity: ProfileActivityItem[];
@@ -221,6 +239,7 @@ const initialState: PharmacyState = {
     expiryAlerts: true,
     rxVerificationRequired: true,
   },
+  lookupGroups: [],
   userProfiles: {
     Admin: {
       name: 'Alex Smith',
@@ -340,7 +359,7 @@ export const PharmacyStore = signalStore(
     );
 
     const nearExpiryBatches = computed(() => {
-      const today = new Date('2026-10-13').getTime();
+      const today = Date.now();
       return store.batches().filter((b) => {
         const exp = new Date(b.expiry).getTime();
         const days = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
@@ -401,7 +420,7 @@ export const PharmacyStore = signalStore(
     });
 
     const fefoNotifications = computed<FefoNotification[]>(() => {
-      const today = new Date('2026-10-13').getTime();
+      const today = Date.now();
       const batchesWithStock = store.batches().filter((b) => b.stock > 0);
 
       // Sort by expiry date ascending (FEFO order)
@@ -489,7 +508,7 @@ export const PharmacyStore = signalStore(
     );
 
     const storageZones = computed<StorageZone[]>(() => {
-      const today = new Date('2026-10-13').getTime();
+      const today = Date.now();
       const allBatches = store.batches();
 
       const zoneDefs = [
@@ -708,6 +727,32 @@ export const PharmacyStore = signalStore(
       }, 3500);
     }
 
+    function loadLookupGroups() {
+      return forkJoin({
+        types: api.getLookupTypes(),
+        values: api.getLookupValues(),
+      }).pipe(
+        tap({
+          next: ({types, values}) => {
+            const groups: LookupGroup[] = types.map((t) => ({
+              id: t.code,
+              type: t.name,
+              label: t.label,
+              description: t.description,
+              values: values
+                .filter((v) => v.lookupType === t.name || v.lookupTypeCode === t.code)
+                .sort((a, b) => a.sortOrder - b.sortOrder || a.value.localeCompare(b.value)),
+            }));
+            patchState(store, {lookupGroups: groups});
+          },
+          error: (err: Error) => {
+            showToast('Lookup load failed', err.message, 'error');
+          },
+        }),
+        catchError(() => of({types: [], values: []})),
+      );
+    }
+
     const ACTION_PERMISSION_PREFIXES: Record<string, string[]> = {
       sale: ['sale:'],
       inventory: ['batch:'],
@@ -716,17 +761,65 @@ export const PharmacyStore = signalStore(
       reorder: ['purchase:', 'batch:'],
       return: ['return:'],
       branch: ['transfer:'],
-      settings: ['user:', 'role:'],
+      settings: ['pharmacy_setting:', 'lookup_setting:', 'branch_setting:'],
       audit: ['ops_audit:', 'audit:'],
     };
 
-    function permissionCovers(actionOrPermission: string): boolean {
+    /** Page → any of these permissions grants menu/route access. Empty = authenticated only. */
+    const PAGE_PERMISSIONS: Record<string, string[]> = {
+      dashboard: [],
+      profile: [],
+      pos: ['sale:read', 'sale:create'],
+      inventory: ['batch:read'],
+      prescriptions: ['prescription:read'],
+      purchases: ['purchase:read'],
+      reorder: ['purchase:read', 'batch:read'],
+      returns: ['return:read'],
+      copilot: ['copilot:use'],
+      branches: ['transfer:read'],
+      audit: ['ops_audit:read', 'audit:read'],
+      users: ['user:read', 'user:create'],
+      access: ['user:read', 'user:create'],
+      roles: ['role:read', 'role:create'],
+      employees: ['employee:read', 'employee:create'],
+      reports: ['sale:read', 'batch:read', 'purchase:read'],
+      settings: [
+        'pharmacy_setting:read',
+        'pharmacy_setting:update',
+        'lookup_setting:read',
+        'lookup_setting:update',
+        'branch_setting:read',
+        'branch_setting:create',
+        'branch_setting:update',
+      ],
+      'pharmacy-setting': ['pharmacy_setting:read', 'pharmacy_setting:update'],
+      'lookup-setting': ['lookup_setting:read', 'lookup_setting:update'],
+      'branch-setting': [
+        'branch_setting:read',
+        'branch_setting:create',
+        'branch_setting:update',
+      ],
+    };
+
+    /** Same semantics as Spring hasRole('ADMIN') — accepts "ADMIN" or "ROLE_ADMIN". */
+    function hasRole(role: string): boolean {
+      const normalized = role.replace(/^ROLE_/i, '').toUpperCase();
+      return store.authRoles().some((r) => r.toUpperCase() === normalized);
+    }
+
+    /** Same semantics as Spring hasAnyRole(...). */
+    function hasAnyRole(...roles: string[]): boolean {
+      return roles.some((role) => hasRole(role));
+    }
+
+    /**
+     * Silent permission check (no toast).
+     * Supports exact grants (sale:create), action keys (sale → sale:*), and ADMIN bypass.
+     */
+    function checkPermission(actionOrPermission: string): boolean {
+      if (hasRole('ADMIN')) return true;
       const perms = store.authPermissions();
       if (perms.includes(actionOrPermission)) return true;
-      if (perms.includes('ROLE_ADMIN') || store.authRoles().includes('ADMIN')) {
-        // ADMIN holds every pharmacy permission via DB grants; also allow UI actions.
-        if (!actionOrPermission.includes(':')) return true;
-      }
       const prefixes = ACTION_PERMISSION_PREFIXES[actionOrPermission] ?? [
         `${actionOrPermission}:`,
       ];
@@ -735,58 +828,46 @@ export const PharmacyStore = signalStore(
       );
     }
 
+    /** Enforcing action check: toasts on deny. Driven only by backend grants. */
     function canPerform(action: string): boolean {
-      const allowedByRole = store.roleConfig().actions.includes(action);
-      const allowedByPermission = permissionCovers(action);
-      const allowed = allowedByRole || allowedByPermission;
+      const allowed = checkPermission(action);
       if (!allowed) {
         showToast(
           'Permission denied',
-          `${store.roleConfig().label} cannot perform "${action}".`,
+          `Your account cannot perform "${action}".`,
           'warn',
         );
       }
       return allowed;
     }
 
+    /** Menu/route access from authRoles + authPermissions only. */
     function canAccessPage(page: string): boolean {
-      if (store.roleConfig().pages.includes(page)) {
-        return true;
-      }
-      // Admin screens are driven by backend grants, not only the demo UI role switcher.
-      const roles = store.authRoles().map((r) => r.toUpperCase());
-      const perms = store.authPermissions();
-      if (page === 'users' || page === 'access') {
+      if (!store.isAuthenticated()) return false;
+      if (hasRole('ADMIN')) return true;
+
+      const key = page.replace(/^\//, '').split('/')[0] || page;
+      if (key === 'employees') {
         return (
-          roles.includes('ADMIN') ||
-          perms.includes('user:read') ||
-          perms.includes('user:create')
+          hasAnyRole('BRANCH_MANAGER') ||
+          checkPermission('employee:read') ||
+          checkPermission('employee:create')
         );
       }
-      if (page === 'roles') {
-        return (
-          roles.includes('ADMIN') ||
-          perms.includes('role:read') ||
-          perms.includes('role:create')
-        );
-      }
-      if (page === 'employees') {
-        return (
-          roles.includes('ADMIN') ||
-          roles.includes('BRANCH_MANAGER') ||
-          perms.includes('employee:read') ||
-          perms.includes('employee:create')
-        );
-      }
-      return false;
+
+      const required = PAGE_PERMISSIONS[key];
+      if (required === undefined) return false;
+      if (required.length === 0) return true;
+      return required.some((perm) => checkPermission(perm));
     }
 
+    /** Enforcing check: toasts on deny. Prefer checkPermission for silent UI gates. */
     function hasPermission(permission: string): boolean {
-      const allowed = permissionCovers(permission);
+      const allowed = checkPermission(permission);
       if (!allowed) {
         showToast(
           'Permission denied',
-          `${store.roleConfig().label} lacks permission "${permission}".`,
+          `Your account lacks permission "${permission}".`,
           'warn',
         );
       }
@@ -807,11 +888,13 @@ export const PharmacyStore = signalStore(
       if (normalized.includes('CASHIER')) return 'Cashier';
       if (normalized.includes('INVENTORY')) return 'Inventory';
       if (normalized.includes('BRANCH_MANAGER')) return 'BranchManager';
-      return 'Admin';
+      // Safest display fallback — access control ignores currentRole.
+      return 'Cashier';
     }
 
     function setToken(token: string) {
-      patchState(store, { jwtToken: token });
+      writeStoredJwt(token);
+      patchState(store, {jwtToken: token});
     }
 
     function toStringList(value: string[] | Set<string> | unknown): string[] {
@@ -831,9 +914,11 @@ export const PharmacyStore = signalStore(
     }) {
       const roles = toStringList(session.roles);
       const permissions = toStringList(session.permissions);
+      const token = (session.token ?? store.jwtToken() ?? readStoredJwt()).trim();
+      if (token) writeStoredJwt(token);
       patchState(store, {
         isAuthenticated: true,
-        jwtToken: session.token ?? store.jwtToken(),
+        jwtToken: token,
         authUsername: session.username,
         authRoles: roles,
         authPermissions: permissions,
@@ -842,6 +927,7 @@ export const PharmacyStore = signalStore(
     }
 
     function clearSession() {
+      clearStoredJwt();
       patchState(store, {
         isAuthenticated: false,
         jwtToken: '',
@@ -851,6 +937,42 @@ export const PharmacyStore = signalStore(
         liveProfile: null,
         profileActivity: [],
       });
+    }
+
+    /**
+     * Ask the backend (/api/me) whether this browser still has a valid session.
+     * Local JWT cache is optional; SESSION cookie + server grants are authoritative.
+     */
+    function restoreSession() {
+      const stored = readStoredJwt();
+      if (stored) {
+        patchState(store, {jwtToken: stored});
+      }
+      return api.getMe().pipe(
+        tap((me) => {
+          applySession({
+            token: me.token || stored || store.jwtToken(),
+            username: me.username,
+            roles: me.roles,
+            permissions: me.permissions,
+          });
+        }),
+        map(() => true),
+        catchError(() => {
+          clearSession();
+          return of(false);
+        }),
+      );
+    }
+
+    function logout() {
+      return api.logout().pipe(
+        tap(() => clearSession()),
+        catchError(() => {
+          clearSession();
+          return of(undefined);
+        }),
+      );
     }
 
     function setLiveProfile(profile: LiveProfile | null) {
@@ -1226,10 +1348,15 @@ export const PharmacyStore = signalStore(
       showToast,
       canPerform,
       canAccessPage,
+      hasRole,
+      hasAnyRole,
+      checkPermission,
       hasPermission,
       setToken,
       applySession,
       clearSession,
+      restoreSession,
+      logout,
 
       setRole(role: UserRole) {
         patchState(store, {currentRole: role});
@@ -1337,26 +1464,36 @@ export const PharmacyStore = signalStore(
           1,
           Math.round(batch.price * (1 - discountPercent / 100) * 100) / 100,
         );
-        const updatedBatches = store.batches().map((b) =>
-          b.id === batchId ? {...b, price: newPrice} : b,
-        );
-        patchState(store, {batches: updatedBatches});
-        showToast(
-          'Clearance Markdown Applied',
-          `${batch.medicine} (Batch ${batch.batch}) price updated to ৳${newPrice.toFixed(2)} (${discountPercent}% off) to accelerate FEFO dispensing.`,
-          'success',
-        );
+        api
+          .updateBatch(
+            batchId,
+            {price: newPrice},
+            store.authUsername() || store.roleConfig().name,
+            store.authRoles()[0] || store.roleConfig().label,
+          )
+          .pipe(catchError(() => of(null)))
+          .subscribe((updated) => {
+            if (updated) {
+              patchState(store, {
+                batches: store.batches().map((b) => (b.id === batchId ? updated : b)),
+              });
+              showToast(
+                'Clearance Markdown Applied',
+                `${batch.medicine} (Batch ${batch.batch}) price updated to ৳${newPrice.toFixed(2)} (${discountPercent}% off).`,
+                'success',
+              );
+            } else {
+              showToast('Markdown failed', 'Could not update batch price on server.', 'error');
+            }
+          });
       },
 
       applyZoneClearanceDiscount(zoneId: string, discountPercent: number) {
         const zone = store.storageZones().find((z) => z.id === zoneId);
         if (!zone) return;
 
-        const nearExpiryBatchIds = new Set(
-          zone.batches.filter((b) => b.isNearExpiry).map((b) => b.id),
-        );
-
-        if (nearExpiryBatchIds.size === 0) {
+        const nearExpiryBatches = zone.batches.filter((b) => b.isNearExpiry);
+        if (nearExpiryBatches.length === 0) {
           showToast(
             'No near-expiry lots',
             'All batches in this zone are currently within safe expiry windows.',
@@ -1365,23 +1502,43 @@ export const PharmacyStore = signalStore(
           return;
         }
 
-        const updatedBatches = store.batches().map((b) => {
-          if (nearExpiryBatchIds.has(b.id)) {
-            const newPrice = Math.max(
-              1,
-              Math.round(b.price * (1 - discountPercent / 100) * 100) / 100,
-            );
-            return {...b, price: newPrice};
+        let pending = nearExpiryBatches.length;
+        let okCount = 0;
+        for (const zb of nearExpiryBatches) {
+          const current = store.batches().find((b) => b.id === zb.id);
+          if (!current) {
+            pending -= 1;
+            continue;
           }
-          return b;
-        });
-
-        patchState(store, {batches: updatedBatches});
-        showToast(
-          'Zone Markdown Applied',
-          `${zone.name} (${nearExpiryBatchIds.size} near-expiry lots) discounted by ${discountPercent}% to accelerate physical clearance.`,
-          'success',
-        );
+          const newPrice = Math.max(
+            1,
+            Math.round(current.price * (1 - discountPercent / 100) * 100) / 100,
+          );
+          api
+            .updateBatch(
+              zb.id,
+              {price: newPrice},
+              store.authUsername() || store.roleConfig().name,
+              store.authRoles()[0] || store.roleConfig().label,
+            )
+            .pipe(catchError(() => of(null)))
+            .subscribe((updated) => {
+              pending -= 1;
+              if (updated) {
+                okCount += 1;
+                patchState(store, {
+                  batches: store.batches().map((b) => (b.id === zb.id ? updated : b)),
+                });
+              }
+              if (pending === 0) {
+                showToast(
+                  'Zone Markdown Applied',
+                  `${zone.name}: ${okCount}/${nearExpiryBatches.length} near-expiry lots discounted by ${discountPercent}%.`,
+                  okCount > 0 ? 'success' : 'error',
+                );
+              }
+            });
+        }
       },
 
       loadInitialData() {
@@ -1407,7 +1564,16 @@ export const PharmacyStore = signalStore(
         api.getAuditLog().subscribe((auditLog) => {
           patchState(store, {auditLog, isLoading: false});
         });
+        loadLookupGroups().subscribe();
+        api.getPharmacySettings().subscribe({
+          next: (settings) => patchState(store, {settings}),
+          error: () => {
+            /* keep local defaults if settings API unavailable */
+          },
+        });
       },
+
+      loadLookupGroups,
 
       addToCart(sku: string) {
         if (!canPerform('sale')) return;
@@ -1553,61 +1719,119 @@ export const PharmacyStore = signalStore(
       },
 
       addBatch(batch: Partial<BatchItem>) {
-        if (!canPerform('inventory')) return;
+        if (!checkPermission('batch:create')) {
+          showToast('Permission denied', 'You need batch:create to add inventory.', 'warn');
+          return of(null);
+        }
 
-        api
-          .createBatch(
-            batch,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((created) => {
-            if (created) {
-              patchState(store, {batches: [...store.batches(), created]});
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
-              });
-              showToast(
-                'Batch created',
-                `${created.medicine} (${created.batch}) added to ${created.branch}.`,
-                'success',
-              );
-            }
-          });
+        const user = store.authUsername() || store.roleConfig().name;
+        const role = store.authRoles()[0] || store.roleConfig().label;
+
+        return api.createBatch(batch, user, role).pipe(
+          tap({
+            next: (created) => {
+              if (created) {
+                patchState(store, {batches: [created, ...store.batches()]});
+                api.getAuditLog().subscribe((auditLog) => {
+                  patchState(store, {auditLog});
+                });
+                showToast(
+                  'Batch created',
+                  `${created.medicine} (${created.batch}) added to ${created.branch}.`,
+                  'success',
+                );
+              } else {
+                showToast('Batch create failed', 'Server returned no batch data.', 'error');
+              }
+            },
+            error: (err: Error) => {
+              showToast('Batch create failed', err?.message || 'Server rejected the new batch.', 'error');
+            },
+          }),
+          // Keep subscribers getting null on error so UI can recover
+          catchError(() => of(null)),
+        );
       },
 
       updateBatch(id: number, data: Partial<BatchItem>) {
-        if (!canPerform('inventory')) return;
+        if (!checkPermission('batch:update')) {
+          showToast('Permission denied', 'You need batch:update to edit inventory.', 'warn');
+          return of(null);
+        }
 
-        // Immediate optimistic UI update
+        const previous = store.batches().find((b) => b.id === id);
+        const user = store.authUsername() || store.roleConfig().name;
+        const role = store.authRoles()[0] || store.roleConfig().label;
+
+        // Optimistic UI update with rollback on failure
         patchState(store, {
           batches: store.batches().map((b) => (b.id === id ? {...b, ...data} : b)),
         });
 
-        api
-          .updateBatch(
-            id,
-            data,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((updated) => {
-            if (updated) {
-              patchState(store, {
-                batches: store
-                  .batches()
-                  .map((b) => (b.id === id ? updated : b)),
-              });
+        return api.updateBatch(id, data, user, role).pipe(
+          tap({
+            next: (updated) => {
+              if (updated) {
+                patchState(store, {
+                  batches: store.batches().map((b) => (b.id === id ? updated : b)),
+                });
+                api.getAuditLog().subscribe((auditLog) => {
+                  patchState(store, {auditLog});
+                });
+                showToast(
+                  'Batch updated',
+                  `Parameters updated for batch ${updated.batch}.`,
+                  'success',
+                );
+              } else if (previous) {
+                patchState(store, {
+                  batches: store.batches().map((b) => (b.id === id ? previous : b)),
+                });
+                showToast('Batch update failed', 'Server returned no batch data.', 'error');
+              }
+            },
+            error: (err: Error) => {
+              if (previous) {
+                patchState(store, {
+                  batches: store.batches().map((b) => (b.id === id ? previous : b)),
+                });
+              }
+              showToast('Batch update failed', err?.message || 'Server rejected the inventory change.', 'error');
+            },
+          }),
+          catchError(() => of(null)),
+        );
+      },
+
+      deleteBatch(id: number) {
+        if (!checkPermission('batch:update')) {
+          showToast('Permission denied', 'You need batch:update to remove inventory.', 'warn');
+          return of(false);
+        }
+
+        const previous = store.batches();
+        const target = previous.find((b) => b.id === id);
+        patchState(store, {batches: previous.filter((b) => b.id !== id)});
+
+        return api.deleteBatch(id).pipe(
+          tap((ok) => {
+            if (ok) {
+              showToast(
+                'Batch removed',
+                target
+                  ? `${target.medicine} (${target.batch}) deleted.`
+                  : `Batch #${id} deleted.`,
+                'success',
+              );
               api.getAuditLog().subscribe((auditLog) => {
                 patchState(store, {auditLog});
               });
-              showToast(
-                'Batch updated',
-                `Parameters updated for batch ${updated.batch}.`,
-                'success',
-              );
+            } else {
+              patchState(store, {batches: previous});
+              showToast('Delete failed', 'Server could not delete this batch.', 'error');
             }
-          });
+          }),
+        );
       },
 
       addPrescription(rx: Partial<PrescriptionItem>) {
@@ -2111,10 +2335,106 @@ export const PharmacyStore = signalStore(
         });
       },
 
+      loadPharmacySettings() {
+        return api.getPharmacySettings().pipe(
+          tap({
+            next: (settings) => patchState(store, {settings}),
+            error: (err: Error) => {
+              showToast('Settings load failed', err.message, 'error');
+            },
+          }),
+          catchError(() => of(null)),
+        );
+      },
+
       saveSettings(settings: PharmacySettings) {
-        if (!canPerform('settings')) return;
-        patchState(store, {settings});
-        showToast('Settings saved', 'Pharmacy profile updated.');
+        if (!checkPermission('pharmacy_setting:update')) {
+          showToast(
+            'Permission denied',
+            'You need pharmacy_setting:update to save pharmacy settings.',
+            'warn',
+          );
+          return of(null);
+        }
+        return api.updatePharmacySettings(settings).pipe(
+          tap({
+            next: (saved) => {
+              patchState(store, {settings: saved});
+              showToast('Settings saved', 'Pharmacy profile updated.', 'success');
+            },
+            error: (err: Error) => {
+              showToast('Settings save failed', err.message, 'error');
+            },
+          }),
+          catchError(() => of(null)),
+        );
+      },
+
+      addLookupValue(groupId: string, value: string) {
+        if (!checkPermission('lookup_setting:update')) {
+          showToast(
+            'Permission denied',
+            'You need lookup_setting:update to change lookups.',
+            'warn',
+          );
+          return false;
+        }
+        const trimmed = value.trim();
+        if (!trimmed) return false;
+        const group = store.lookupGroups().find((g) => g.id === groupId);
+        if (!group) return false;
+        if (group.values.some((v) => v.value.toLowerCase() === trimmed.toLowerCase())) {
+          showToast('Duplicate value', `"${trimmed}" already exists.`, 'warn');
+          return false;
+        }
+        api.createLookupValue({lookupType: group.type, value: trimmed}).subscribe({
+          next: (created) => {
+            const groups = store.lookupGroups().map((g) =>
+              g.id === groupId ? {...g, values: [...g.values, created]} : g,
+            );
+            patchState(store, {lookupGroups: groups});
+            showToast('Lookup updated', `"${trimmed}" added.`, 'success');
+          },
+          error: (err: Error) => {
+            showToast('Lookup add failed', err.message, 'error');
+          },
+        });
+        return true;
+      },
+
+      removeLookupValue(groupId: string, valueId: number) {
+        if (!checkPermission('lookup_setting:update')) {
+          showToast(
+            'Permission denied',
+            'You need lookup_setting:update to change lookups.',
+            'warn',
+          );
+          return;
+        }
+        const group = store.lookupGroups().find((g) => g.id === groupId);
+        const row = group?.values.find((v) => v.id === valueId);
+        if (!row) return;
+        api.deleteLookupValue(valueId).subscribe({
+          next: () => {
+            const groups = store.lookupGroups().map((g) =>
+              g.id === groupId
+                ? {...g, values: g.values.filter((v) => v.id !== valueId)}
+                : g,
+            );
+            patchState(store, {lookupGroups: groups});
+            showToast('Lookup updated', `"${row.value}" removed.`, 'success');
+          },
+          error: (err: Error) => {
+            showToast('Lookup remove failed', err.message, 'error');
+          },
+        });
+      },
+
+      /** Active string values for a LookupType code (e.g. 'generics'). */
+      lookupValuesFor(groupId: string): string[] {
+        return (
+          store.lookupGroups().find((g) => g.id === groupId)?.values.map((v) => v.value) ?? []
+        );
       },
     };
   }),

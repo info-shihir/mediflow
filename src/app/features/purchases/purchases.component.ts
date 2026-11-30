@@ -72,27 +72,31 @@ export class Purchases {
         );
 
       if (existing) {
-        this.store.updateBatch(existing.id, {
-          stock: existing.stock + line.qty,
-        });
+        this.store
+          .updateBatch(existing.id, {
+            stock: existing.stock + line.qty,
+          })
+          .subscribe();
       } else {
         const base = this.store.batches().find((b) => b.medicine === line.medicine);
-        this.store.addBatch({
-          medicine: line.medicine,
-          generic: base?.generic || '',
-          sku: line.sku,
-          barcode: base?.barcode || '8901099',
-          batch: line.batch,
-          branch,
-          expiry: line.expiry,
-          stock: line.qty,
-          reorder: base?.reorder || 25,
-          price: base?.price || 5,
-          cost: base?.cost || 3,
-          category: base?.category || 'General',
-          supplier: supplier || 'MedSupply Ltd.',
-          emoji: base?.emoji || '💊',
-        });
+        this.store
+          .addBatch({
+            medicine: line.medicine,
+            generic: base?.generic || '',
+            sku: line.sku,
+            barcode: base?.barcode || '8901099',
+            batch: line.batch,
+            branch,
+            expiry: line.expiry,
+            stock: line.qty,
+            reorder: base?.reorder || 25,
+            price: base?.price || 5,
+            cost: base?.cost || 3,
+            category: base?.category || 'General',
+            supplier: supplier || 'MedSupply Ltd.',
+            emoji: base?.emoji || '💊',
+          })
+          .subscribe();
       }
       addedCount++;
     }

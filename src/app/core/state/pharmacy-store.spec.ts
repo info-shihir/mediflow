@@ -117,6 +117,20 @@ describe('PharmacyStore NgRx SignalStore', () => {
       providers: [provideHttpClient(), PharmacyStore],
     });
     store = TestBed.inject(PharmacyStore);
+    store.applySession({
+      username: 'admin',
+      roles: ['ADMIN'],
+      permissions: [
+        'sale:read',
+        'sale:create',
+        'batch:read',
+        'batch:create',
+        'batch:update',
+        'prescription:read',
+        'prescription:create',
+        'prescription:update',
+      ],
+    });
     store.setBatches(mockBatches);
     // Add mock prescriptions
     for (const rx of mockPrescriptions) {
@@ -124,9 +138,11 @@ describe('PharmacyStore NgRx SignalStore', () => {
     }
   });
 
-  it('should initialize with default admin role', () => {
-    expect(store.currentRole()).toBe('Admin');
-    expect(store.roleConfig().label).toBe('Administrator');
+  it('should deny page access after clearing session', () => {
+    store.clearSession();
+    expect(store.isAuthenticated()).toBe(false);
+    expect(store.canAccessPage('dashboard')).toBe(false);
+    expect(store.canAccessPage('pos')).toBe(false);
   });
 
   it('should compute low-stock batches accurately', () => {
@@ -142,11 +158,54 @@ describe('PharmacyStore NgRx SignalStore', () => {
     expect(nearExpiry[0].sku).toBe('MED-002');
   });
 
-  it('should allow role switching with permissions update', () => {
-    store.setRole('Cashier');
+  it('should drive canPerform and canAccessPage from session permissions only', () => {
+    store.applySession({
+      username: 'cashier',
+      roles: ['CASHIER'],
+      permissions: ['sale:read', 'sale:create', 'return:read', 'return:create'],
+    });
+
     expect(store.currentRole()).toBe('Cashier');
+    expect(store.checkPermission('sale')).toBe(true);
     expect(store.canPerform('sale')).toBe(true);
-    expect(store.canPerform('inventory')).toBe(false);
+    expect(store.checkPermission('inventory')).toBe(false);
+    expect(store.canAccessPage('pos')).toBe(true);
+    expect(store.canAccessPage('dashboard')).toBe(true);
+    expect(store.canAccessPage('inventory')).toBe(false);
+    expect(store.canAccessPage('users')).toBe(false);
+  });
+
+  it('should evaluate hasRole and hasPermission together', () => {
+    store.applySession({
+      username: 'manager',
+      roles: ['BRANCH_MANAGER'],
+      permissions: ['employee:read', 'sale:create', 'sale:read', 'batch:read'],
+    });
+
+    expect(store.hasRole('BRANCH_MANAGER')).toBe(true);
+    expect(store.hasRole('ROLE_BRANCH_MANAGER')).toBe(true);
+    expect(store.hasRole('ADMIN')).toBe(false);
+    expect(store.hasAnyRole('ADMIN', 'BRANCH_MANAGER')).toBe(true);
+
+    expect(store.checkPermission('employee:read')).toBe(true);
+    expect(store.checkPermission('user:read')).toBe(false);
+    expect(store.canAccessPage('employees')).toBe(true);
+    expect(store.canAccessPage('users')).toBe(false);
+    expect(store.canAccessPage('inventory')).toBe(true);
+  });
+
+  it('should grant ADMIN full page and permission access', () => {
+    store.applySession({
+      username: 'admin',
+      roles: ['ADMIN'],
+      permissions: [],
+    });
+
+    expect(store.hasRole('ADMIN')).toBe(true);
+    expect(store.checkPermission('sale:create')).toBe(true);
+    expect(store.canAccessPage('users')).toBe(true);
+    expect(store.canAccessPage('roles')).toBe(true);
+    expect(store.canAccessPage('settings')).toBe(true);
   });
 
   it('should correctly calculate cart totals and apply discounts', () => {

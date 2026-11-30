@@ -2,7 +2,7 @@
       <!-- Top Welcome Banner Matching Image -->
       <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
-          Welcome back, {{ store.roleConfig().name }}!
+          Welcome back, {{ store.currentProfile().name }}!
         </h1>
 
         <div class="flex items-center gap-2">
@@ -26,58 +26,11 @@
             <mat-icon class="text-sm w-4 h-4">refresh</mat-icon>
           </button>
 
-          <!-- Dark Team Member Pill Button from Screenshot -->
-          <div class="relative">
-            <button
-              type="button"
-              (click)="toggleRoleDropdown()"
-              class="bg-[#0A2623] hover:bg-slate-900 text-white font-bold text-xs px-4 py-2.5 rounded-full flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-            >
-              <span>{{ store.roleConfig().label }}</span>
-              <mat-icon class="text-xs w-3.5 h-3.5">expand_more</mat-icon>
-            </button>
-
-            @if (showRoleMenu()) {
-              <div
-                class="absolute right-0 mt-2 w-44 bg-white rounded-2xl shadow-xl border border-slate-100 py-1.5 z-40 text-xs font-semibold text-slate-700"
-              >
-                <button
-                  type="button"
-                  (click)="selectRole('Admin')"
-                  class="w-full text-left px-3.5 py-2 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Administrator
-                </button>
-                <button
-                  type="button"
-                  (click)="selectRole('Pharmacist')"
-                  class="w-full text-left px-3.5 py-2 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Pharmacist
-                </button>
-                <button
-                  type="button"
-                  (click)="selectRole('Cashier')"
-                  class="w-full text-left px-3.5 py-2 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Cashier
-                </button>
-                <button
-                  type="button"
-                  (click)="selectRole('Inventory')"
-                  class="w-full text-left px-3.5 py-2 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Inventory Manager
-                </button>
-                <button
-                  type="button"
-                  (click)="selectRole('BranchManager')"
-                  class="w-full text-left px-3.5 py-2 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Branch Manager
-                </button>
-              </div>
-            }
+          <div
+            class="bg-[#0A2623] text-white font-bold text-xs px-4 py-2.5 rounded-full flex items-center gap-1.5 shadow-xs"
+            [title]="roleLabels()"
+          >
+            <span>{{ roleLabels() }}</span>
           </div>
         </div>
       </div>

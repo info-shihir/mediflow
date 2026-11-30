@@ -170,7 +170,7 @@ export class PharmacyOperationsDashboard {
 
   quickRestock(batch: BatchItem, amount: number) {
     const newStock = batch.stock + amount;
-    this.store.updateBatch(batch.id, {stock: newStock});
+    this.store.updateBatch(batch.id, {stock: newStock}).subscribe();
     this.store.showToast(
       'Emergency restock recorded',
       `Added ${amount} units to ${batch.medicine} (Lot ${batch.batch}). New stock: ${newStock}.`,
@@ -235,7 +235,7 @@ export class PharmacyOperationsDashboard {
 
   applyClearanceDiscount(batch: BatchItem) {
     const discountedPrice = Math.round(batch.price * 0.8 * 100) / 100;
-    this.store.updateBatch(batch.id, {price: discountedPrice});
+    this.store.updateBatch(batch.id, {price: discountedPrice}).subscribe();
     this.store.showToast(
       'FEFO Clearance Discount Applied',
       `${batch.medicine} lot ${batch.batch} discounted from ৳${batch.price.toFixed(2)} to ৳${discountedPrice.toFixed(2)}.`,

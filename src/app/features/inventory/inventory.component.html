@@ -18,20 +18,31 @@
     <div class="flex items-center gap-2">
       <button
         type="button"
+        (click)="store.loadInitialData()"
+        class="px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+        title="Reload inventory from server"
+      >
+        <mat-icon class="text-sm w-4 h-4 text-slate-500">refresh</mat-icon>
+        <span>Refresh</span>
+      </button>
+      <button
+        type="button"
         (click)="exportInventoryCSV()"
         class="px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
       >
         <mat-icon class="text-sm w-4 h-4 text-slate-500">file_download</mat-icon>
         <span>Export CSV</span>
       </button>
-      <button
-        type="button"
-        (click)="openAddModal()"
-        class="px-3.5 py-2 bg-[#0A2623] hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-      >
-        <mat-icon class="text-sm w-4 h-4">add</mat-icon>
-        <span>Add Batch</span>
-      </button>
+      @if (store.checkPermission('batch:create')) {
+        <button
+          type="button"
+          (click)="openAddModal()"
+          class="px-3.5 py-2 bg-[#0A2623] hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+        >
+          <mat-icon class="text-sm w-4 h-4">add</mat-icon>
+          <span>Add Batch</span>
+        </button>
+      }
     </div>
   </div>
 
@@ -70,7 +81,7 @@
         </button>
         <button
           type="button"
-          (click)="urgencyFilter.set('critical')"
+          (click)="urgencyFilter.set('critical'); activeViewMode.set('fefo')"
           class="px-3 py-1.5 bg-white border border-amber-300 hover:bg-amber-50 text-amber-900 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
         >
           <mat-icon class="text-xs w-3.5 h-3.5 text-amber-700">filter_list</mat-icon>
@@ -87,25 +98,20 @@
     </div>
   }
 
-  <!-- View Switcher Segmented Controls -->
+  <!-- View Switcher -->
   <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-2 rounded-2xl border border-slate-100 shadow-2xs">
-    <div class="flex items-center gap-1.5">
+    <div class="flex items-center gap-1.5 flex-wrap">
       <button
         type="button"
         (click)="activeViewMode.set('fefo')"
         class="px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2"
-        [class.bg[#0A2623]]="activeViewMode() === 'fefo'"
-        [class.text-white]="activeViewMode() === 'fefo'"
-        [class.shadow-xs]="activeViewMode() === 'fefo'"
-        [class.text-slate-600]="activeViewMode() !== 'fefo'"
-        [class.hover:bg-slate-50]="activeViewMode() !== 'fefo'"
+        [class]="activeViewMode() === 'fefo' ? 'bg-[#0A2623] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'"
       >
-        <mat-icon class="text-sm w-4 h-4" [class.text[#9DE8D7]]="activeViewMode() === 'fefo'">timeline</mat-icon>
+        <mat-icon class="text-sm w-4 h-4">timeline</mat-icon>
         <span>FEFO Visual Tracker</span>
         <span
-          class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold"
-          [class.bg-white/20]="activeViewMode() === 'fefo'"
-          [class.bg-slate-100]="activeViewMode() !== 'fefo'"
+          class="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold"
+          [class]="activeViewMode() === 'fefo' ? 'bg-white/20' : 'bg-slate-100'"
         >
           {{ filteredBatches().length }}
         </span>
@@ -115,20 +121,19 @@
         type="button"
         (click)="activeViewMode.set('heatmap')"
         class="px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2"
-        [class.bg[#0A2623]]="activeViewMode() === 'heatmap'"
-        [class.text-white]="activeViewMode() === 'heatmap'"
-        [class.shadow-xs]="activeViewMode() === 'heatmap'"
-        [class.text-slate-600]="activeViewMode() !== 'heatmap'"
-        [class.hover:bg-slate-50]="activeViewMode() !== 'heatmap'"
+        [class]="activeViewMode() === 'heatmap' ? 'bg-[#0A2623] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'"
       >
-        <mat-icon class="text-sm w-4 h-4" [class.text-amber-400]="activeViewMode() === 'heatmap'">grid_view</mat-icon>
+        <mat-icon class="text-sm w-4 h-4">grid_view</mat-icon>
         <span>Storage Zone Heatmap</span>
         <span
-          class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold"
-          [class.bg-white/20]="activeViewMode() === 'heatmap'"
-          [class.bg-rose-100]="activeViewMode() !== 'heatmap' && store.hotZonesCount() > 0"
-          [class.text-rose-800]="activeViewMode() !== 'heatmap' && store.hotZonesCount() > 0"
-          [class.bg-slate-100]="activeViewMode() !== 'heatmap' && store.hotZonesCount() === 0"
+          class="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold"
+          [class]="
+            activeViewMode() === 'heatmap'
+              ? 'bg-white/20'
+              : store.hotZonesCount() > 0
+                ? 'bg-rose-100 text-rose-800'
+                : 'bg-slate-100'
+          "
         >
           {{ store.hotZonesCount() }} Hot
         </span>
@@ -138,40 +143,471 @@
         type="button"
         (click)="activeViewMode.set('ledger')"
         class="px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2"
-        [class.bg[#0A2623]]="activeViewMode() === 'ledger'"
-        [class.text-white]="activeViewMode() === 'ledger'"
-        [class.shadow-xs]="activeViewMode() === 'ledger'"
-        [class.text-slate-600]="activeViewMode() !== 'ledger'"
-        [class.hover:bg-slate-50]="activeViewMode() !== 'ledger'"
+        [class]="activeViewMode() === 'ledger' ? 'bg-[#0A2623] text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'"
       >
-        <mat-icon class="text-sm w-4 h-4" [class.text[#D6F599]]="activeViewMode() === 'ledger'">table_rows</mat-icon>
+        <mat-icon class="text-sm w-4 h-4">table_rows</mat-icon>
         <span>Tabular Ledger</span>
       </button>
     </div>
 
-    <!-- High-Value Filter Quick Toggle -->
-    <div class="flex items-center gap-2">
-      <button
-        type="button"
-        (click)="toggleHighValueFilter()"
-        class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border"
-        [class.bg-amber-50]="highValueOnly()"
-        [class.border-amber-300]="highValueOnly()"
-        [class.text-amber-900]="highValueOnly()"
-        [class.bg-white]="!highValueOnly()"
-        [class.border-slate-200]="!highValueOnly()"
-        [class.text-slate-600]="!highValueOnly()"
-      >
-        <span>💎</span>
-        <span>High-Value Stocks (≥ ৳ 150 or Unit ≥ ৳ 15)</span>
-        @if (highValueOnly()) {
-          <span class="w-2 h-2 rounded-full bg-amber-500"></span>
-        }
-      </button>
+    <button
+      type="button"
+      (click)="toggleHighValueFilter()"
+      class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border"
+      [class]="
+        highValueOnly()
+          ? 'bg-amber-50 border-amber-300 text-amber-900'
+          : 'bg-white border-slate-200 text-slate-600'
+      "
+    >
+      <span>High-Value (≥ ৳150 / unit ≥ ৳15)</span>
+      @if (highValueOnly()) {
+        <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+      }
+    </button>
+  </div>
+
+  <!-- KPI Cards -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tracked Lots</div>
+      <div class="text-2xl font-black text-slate-900 mt-1 font-mono">{{ store.batches().length }}</div>
+      <div class="text-[11px] text-slate-500 mt-0.5">{{ filteredBatches().length }} matching filters</div>
+    </div>
+    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">High-Value Capital</div>
+      <div class="text-2xl font-black text-teal-800 mt-1 font-mono">৳ {{ totalHighValueCapital().toFixed(0) }}</div>
+      <div class="text-[11px] text-slate-500 mt-0.5">{{ highValueBatchesCount() }} high-value lots</div>
+    </div>
+    <div class="bg-white rounded-2xl border border-rose-100 p-4 shadow-2xs">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-rose-400">At-Risk Capital (&le;180d)</div>
+      <div class="text-2xl font-black text-rose-700 mt-1 font-mono">৳ {{ atRiskCapital().toFixed(0) }}</div>
+      <div class="text-[11px] text-slate-500 mt-0.5">{{ atRiskBatchesCount() }} high-value lots near expiry</div>
+    </div>
+    <div class="bg-white rounded-2xl border border-amber-100 p-4 shadow-2xs">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-amber-500">Earliest FEFO Lot</div>
+      <div class="text-2xl font-black text-amber-800 mt-1 font-mono">{{ earliestBatchDays() }}d</div>
+      <div class="text-[11px] text-slate-500 mt-0.5 truncate" [title]="earliestBatchName()">{{ earliestBatchName() }}</div>
     </div>
   </div>
 
-  <!-- 4 KPI Cards … (rest of the template unchanged) -->
-  <!-- ... (the remainder of the original template stays exactly as‑is) -->
-<app-storage-zone-heatmap class="hidden"></app-storage-zone-heatmap>
+  <!-- Filters -->
+  <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs flex flex-col lg:flex-row gap-2 lg:items-center">
+    <div class="relative flex-1 min-w-[200px]">
+      <mat-icon class="absolute left-3 top-2.5 text-slate-400 text-base w-4 h-4 pointer-events-none">search</mat-icon>
+      <input
+        type="search"
+        [value]="searchQuery()"
+        (input)="searchQuery.set($any($event.target).value)"
+        placeholder="Search medicine, SKU, batch, generic…"
+        class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+      />
+    </div>
+    <select
+      [value]="branchFilter()"
+      (change)="branchFilter.set($any($event.target).value)"
+      class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
+    >
+      <option value="all">All branches</option>
+      @for (b of branchOptions(); track b) {
+        <option [value]="b">{{ b }}</option>
+      }
+    </select>
+    <select
+      [value]="urgencyFilter()"
+      (change)="urgencyFilter.set($any($event.target).value)"
+      class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
+    >
+      <option value="all">All expiry tiers</option>
+      <option value="critical">Critical (&le;90d)</option>
+      <option value="warning">Warning (91–180d)</option>
+      <option value="safe">Safe (&gt;180d)</option>
+    </select>
+    <button
+      type="button"
+      (click)="resetFilters()"
+      class="px-3 py-2 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-xl border border-slate-200"
+    >
+      Reset
+    </button>
+  </div>
+
+  <!-- FEFO View -->
+  @if (activeViewMode() === 'fefo') {
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+      @for (batch of filteredBatches(); track batch.id; let i = $index) {
+        @let fefo = getShelflifeProgress(batch.expiry);
+        <div class="rounded-2xl border p-4 shadow-2xs flex flex-col gap-3" [class]="fefo.borderClass">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-lg">{{ batch.emoji || '💊' }}</span>
+                <div class="min-w-0">
+                  <div class="text-sm font-bold text-slate-900 truncate">{{ batch.medicine }}</div>
+                  <div class="text-[11px] text-slate-500 truncate">{{ batch.generic || '—' }} · {{ batch.sku }}</div>
+                </div>
+              </div>
+            </div>
+            <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold" [class]="fefo.badgeClass">
+              #{{ i + 1 }} · {{ fefo.days }}d
+            </span>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[10px] font-bold text-slate-500 mb-1">
+              <span>{{ fefo.label }}</span>
+              <span class="font-mono">{{ fefo.percent }}%</span>
+            </div>
+            <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
+              <div class="h-full rounded-full transition-all" [class]="fefo.barClass" [style.width.%]="fefo.percent"></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-[11px]">
+            <div class="bg-white/70 rounded-lg border border-slate-100 p-2">
+              <div class="text-slate-400 font-bold uppercase text-[9px]">Batch</div>
+              <div class="font-mono font-bold text-slate-800">{{ batch.batch }}</div>
+            </div>
+            <div class="bg-white/70 rounded-lg border border-slate-100 p-2">
+              <div class="text-slate-400 font-bold uppercase text-[9px]">Expiry</div>
+              <div class="font-mono font-bold text-slate-800">{{ batch.expiry }}</div>
+            </div>
+            <div class="bg-white/70 rounded-lg border border-slate-100 p-2">
+              <div class="text-slate-400 font-bold uppercase text-[9px]">Stock</div>
+              <div class="font-mono font-bold" [class]="batch.stock <= batch.reorder ? 'text-rose-700' : 'text-slate-800'">
+                {{ batch.stock }} <span class="text-slate-400 font-normal">/ reorder {{ batch.reorder }}</span>
+              </div>
+            </div>
+            <div class="bg-white/70 rounded-lg border border-slate-100 p-2">
+              <div class="text-slate-400 font-bold uppercase text-[9px]">Lot value</div>
+              <div class="font-mono font-bold text-teal-800">৳ {{ (batch.stock * batch.price).toFixed(2) }}</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100/80">
+            <button
+              type="button"
+              (click)="allocateInPOS(batch)"
+              class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-[#0A2623] text-white hover:bg-slate-900"
+            >
+              Send to POS
+            </button>
+            @if (store.checkPermission('batch:update')) {
+              <button
+                type="button"
+                (click)="openEditModal(batch)"
+                class="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-slate-200 text-slate-700 hover:bg-white"
+              >
+                Edit
+              </button>
+              @if (fefo.tier !== 'safe') {
+                <button
+                  type="button"
+                  (click)="applyFefoDiscount(batch)"
+                  class="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-amber-200 text-amber-800 hover:bg-amber-50"
+                >
+                  −15% FEFO
+                </button>
+              }
+              <button
+                type="button"
+                (click)="confirmDelete(batch)"
+                class="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 ml-auto"
+              >
+                Delete
+              </button>
+            }
+          </div>
+        </div>
+      } @empty {
+        <div class="col-span-full py-16 text-center bg-white rounded-2xl border border-dashed border-slate-200">
+          <mat-icon class="text-4xl text-slate-300 w-10 h-10 mx-auto mb-2">inventory_2</mat-icon>
+          <p class="text-sm font-bold text-slate-700">No batches match these filters</p>
+          <p class="text-xs text-slate-500 mt-1">Try resetting filters or add a new batch lot.</p>
+          <button type="button" (click)="resetFilters()" class="mt-3 text-xs font-bold text-teal-700 hover:underline">
+            Reset filters
+          </button>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- Heatmap View -->
+  @if (activeViewMode() === 'heatmap') {
+    <app-storage-zone-heatmap />
+  }
+
+  <!-- Ledger View -->
+  @if (activeViewMode() === 'ledger') {
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">Batch Ledger</h2>
+          <p class="text-[11px] text-slate-500">FEFO-sorted tabular register · {{ filteredBatches().length }} rows</p>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-50 text-[10px] text-slate-500 uppercase font-bold border-b border-slate-200">
+              <th class="py-2.5 px-3">#</th>
+              <th class="py-2.5 px-3">Medicine</th>
+              <th class="py-2.5 px-3">Batch</th>
+              <th class="py-2.5 px-3">Branch</th>
+              <th class="py-2.5 px-3">Expiry</th>
+              <th class="py-2.5 px-3">Days</th>
+              <th class="py-2.5 px-3">Stock</th>
+              <th class="py-2.5 px-3">Price</th>
+              <th class="py-2.5 px-3">Lot value</th>
+              <th class="py-2.5 px-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 text-slate-700">
+            @for (batch of filteredBatches(); track batch.id; let i = $index) {
+              @let fefo = getShelflifeProgress(batch.expiry);
+              <tr class="hover:bg-slate-50/70">
+                <td class="py-2.5 px-3 font-mono text-slate-400">{{ i + 1 }}</td>
+                <td class="py-2.5 px-3">
+                  <div class="font-bold text-slate-900">{{ batch.medicine }}</div>
+                  <div class="text-[10px] text-slate-400 font-mono">{{ batch.sku }}</div>
+                </td>
+                <td class="py-2.5 px-3 font-mono font-semibold">{{ batch.batch }}</td>
+                <td class="py-2.5 px-3">{{ batch.branch }}</td>
+                <td class="py-2.5 px-3 font-mono">{{ batch.expiry }}</td>
+                <td class="py-2.5 px-3">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" [class]="fefo.badgeClass">
+                    {{ fefo.days }}d · {{ fefo.tier }}
+                  </span>
+                </td>
+                <td class="py-2.5 px-3 font-mono" [class.text-rose-700]="batch.stock <= batch.reorder">
+                  {{ batch.stock }}
+                </td>
+                <td class="py-2.5 px-3 font-mono">৳ {{ batch.price.toFixed(2) }}</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-teal-800">
+                  ৳ {{ (batch.stock * batch.price).toFixed(2) }}
+                </td>
+                <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                  <button
+                    type="button"
+                    (click)="allocateInPOS(batch)"
+                    class="text-[11px] font-bold text-teal-700 hover:text-teal-900 mr-2"
+                  >
+                    POS
+                  </button>
+                  @if (store.checkPermission('batch:update')) {
+                    <button
+                      type="button"
+                      (click)="openEditModal(batch)"
+                      class="text-[11px] font-bold text-slate-600 hover:text-slate-900 mr-2"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      (click)="confirmDelete(batch)"
+                      class="text-[11px] font-bold text-rose-600 hover:text-rose-800"
+                    >
+                      Delete
+                    </button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="10" class="py-10 text-center text-slate-400">No batches to display.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
 </div>
+
+<!-- Add Batch Modal -->
+@if (showAddModal()) {
+  <div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40" (click)="showAddModal.set(false)">
+    <div
+      class="w-full sm:max-w-2xl max-h-[92vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col"
+      (click)="$event.stopPropagation()"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add batch"
+    >
+      <div class="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Add inventory batch</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Create a new FEFO-tracked lot in the ledger.</p>
+        </div>
+        <button type="button" class="p-1 rounded-lg text-slate-400 hover:bg-slate-100" (click)="showAddModal.set(false)" aria-label="Close">
+          <mat-icon class="text-xl w-5 h-5">close</mat-icon>
+        </button>
+      </div>
+
+      <form [formGroup]="addBatchForm" (ngSubmit)="submitAddBatch()" class="flex-1 overflow-y-auto p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        @if (!branchOptions().length || !categoryOptions().length) {
+          <p class="sm:col-span-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Branch / lookup lists are empty or still loading. Open
+            <strong>Settings → Branch Setup</strong> and
+            <strong>Lookup Setting</strong>, then reopen this form.
+          </p>
+        }
+        <label class="block space-y-1 sm:col-span-2">
+          <span class="font-bold text-slate-700">Medicine *</span>
+          <input formControlName="medicine" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Generic</span>
+          <select formControlName="generic" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+            <option value="">Select generic…</option>
+            @for (g of genericOptions(); track g) {
+              <option [value]="g">{{ g }}</option>
+            }
+          </select>
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Category *</span>
+          <select formControlName="category" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+            <option value="">Select category…</option>
+            @for (c of categoryOptions(); track c) {
+              <option [value]="c">{{ c }}</option>
+            }
+          </select>
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">SKU *</span>
+          <input formControlName="sku" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Barcode</span>
+          <input formControlName="barcode" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Batch / Lot *</span>
+          <input formControlName="batch" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Branch *</span>
+          <select formControlName="branch" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+            <option value="">Select branch…</option>
+            @for (b of branchOptions(); track b) {
+              <option [value]="b">{{ b }}</option>
+            }
+          </select>
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Expiry *</span>
+          <input type="date" formControlName="expiry" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Stock *</span>
+          <input type="number" formControlName="stock" min="0" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Reorder point *</span>
+          <input type="number" formControlName="reorder" min="0" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Unit price *</span>
+          <input type="number" formControlName="price" min="0.01" step="0.01" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Unit cost *</span>
+          <input type="number" formControlName="cost" min="0" step="0.01" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1 sm:col-span-2">
+          <span class="font-bold text-slate-700">Supplier</span>
+          <select formControlName="supplier" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+            <option value="">Select supplier…</option>
+            @for (s of supplierOptions(); track s) {
+              <option [value]="s">{{ s }}</option>
+            }
+          </select>
+        </label>
+
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" (click)="showAddModal.set(false)" class="px-3 py-2 text-slate-600 font-semibold rounded-lg hover:bg-slate-50">
+            Cancel
+          </button>
+          <button
+            type="button"
+            (click)="submitAddBatch()"
+            [disabled]="saving()"
+            class="px-4 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer disabled:cursor-not-allowed"
+          >
+            {{ saving() ? 'Saving…' : 'Create batch' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}
+
+<!-- Edit Batch Modal -->
+@if (showEditModal() && selectedBatch(); as batch) {
+  <div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40" (click)="showEditModal.set(false)">
+    <div
+      class="w-full sm:max-w-lg max-h-[92vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col"
+      (click)="$event.stopPropagation()"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit batch"
+    >
+      <div class="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Edit {{ batch.medicine }}</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5 font-mono">{{ batch.batch }} · {{ batch.sku }}</p>
+        </div>
+        <button type="button" class="p-1 rounded-lg text-slate-400 hover:bg-slate-100" (click)="showEditModal.set(false)" aria-label="Close">
+          <mat-icon class="text-xl w-5 h-5">close</mat-icon>
+        </button>
+      </div>
+
+      <form [formGroup]="editBatchForm" (ngSubmit)="submitEditBatch()" class="flex-1 overflow-y-auto p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Branch *</span>
+          <select formControlName="branch" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+            <option value="">Select branch…</option>
+            @for (b of optionsWithCurrent(branchOptions(), batch.branch); track b) {
+              <option [value]="b">{{ b }}</option>
+            }
+          </select>
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Expiry *</span>
+          <input type="date" formControlName="expiry" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Stock *</span>
+          <input type="number" formControlName="stock" min="0" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Reorder point *</span>
+          <input type="number" formControlName="reorder" min="0" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Unit price *</span>
+          <input type="number" formControlName="price" min="0.01" step="0.01" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+        <label class="block space-y-1">
+          <span class="font-bold text-slate-700">Unit cost *</span>
+          <input type="number" formControlName="cost" min="0" step="0.01" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono" />
+        </label>
+
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" (click)="showEditModal.set(false)" class="px-3 py-2 text-slate-600 font-semibold rounded-lg hover:bg-slate-50">
+            Cancel
+          </button>
+          <button
+            type="button"
+            (click)="submitEditBatch()"
+            [disabled]="!editFormValid() || saving()"
+            class="px-4 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer disabled:cursor-not-allowed"
+          >
+            {{ saving() ? 'Saving…' : 'Save changes' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+}

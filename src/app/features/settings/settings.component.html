@@ -3,20 +3,23 @@
       <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-            Workspace & Pharmacy Settings
+            Pharmacy Setting
           </h1>
           <p class="text-xs text-slate-500 mt-0.5">
             Manage organization branding, regional currency, and clinical dispensing safety policies.
           </p>
         </div>
-        <button
-          type="button"
-          (click)="save()"
-          class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs"
-        >
-          <mat-icon class="text-sm w-4 h-4">save</mat-icon>
-          <span>Save Configuration</span>
-        </button>
+        @if (canSave()) {
+          <button
+            type="button"
+            (click)="save()"
+            [disabled]="saving() || settingsForm.invalid"
+            class="px-4 py-2 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 transition-colors shadow-xs"
+          >
+            <mat-icon class="text-sm w-4 h-4">save</mat-icon>
+            <span>{{ saving() ? 'Saving…' : 'Save Configuration' }}</span>
+          </button>
+        }
       </div>
 
       <!-- Settings Card -->
