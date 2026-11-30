@@ -603,10 +603,10 @@ apiRouter.post('/admin/roles', (req: Request, res: Response) => {
   res.status(201).json({success: true, data: role});
 });
 
-apiRouter.get('/admin/permissions', (_req: Request, res: Response) => {
-  res.json({success: true, data: availablePermissions});
-});
-
+// ----------------------------------------------------
+// COPILOT ENDPOINT
+// ----------------------------------------------------
+apiRouter.post('/copilot', async (req: Request, res: Response) => {
   const {message} = req.body;
   if (!message || typeof message !== 'string') {
     res
