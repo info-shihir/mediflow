@@ -179,15 +179,39 @@
               </a>
             }
 
-            @if (store.canAccessPage('access')) {
+            @if (store.canAccessPage('users')) {
               <a
-                routerLink="/access"
+                routerLink="/users"
                 routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
                 (click)="onNavigate()"
                 class="flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
               >
-                <mat-icon class="text-lg leading-none w-4 h-4">verified_user</mat-icon>
-                <span>Roles & permissions</span>
+                <mat-icon class="text-lg leading-none w-4 h-4">group</mat-icon>
+                <span>Users</span>
+              </a>
+            }
+
+            @if (store.canAccessPage('roles')) {
+              <a
+                routerLink="/roles"
+                routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
+                (click)="onNavigate()"
+                class="flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
+              >
+                <mat-icon class="text-lg leading-none w-4 h-4">admin_panel_settings</mat-icon>
+                <span>Roles</span>
+              </a>
+            }
+
+            @if (store.canAccessPage('employees')) {
+              <a
+                routerLink="/employees"
+                routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
+                (click)="onNavigate()"
+                class="flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
+              >
+                <mat-icon class="text-lg leading-none w-4 h-4">badge</mat-icon>
+                <span>Employee setup</span>
               </a>
             }
 
@@ -234,7 +258,7 @@
                 <div
                   class="w-9 h-9 rounded-full bg-gradient-to-tr from-amber-200 to-amber-400 text-amber-950 font-black text-xs flex items-center justify-center border border-amber-300 shadow-2xs group-hover:scale-105 transition-transform"
                 >
-                  <span>{{ store.roleConfig().initials || '👤' }}</span>
+                  <span>{{ avatarInitials() }}</span>
                 </div>
                 <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white"></span>
               </div>
@@ -242,7 +266,7 @@
               <!-- User Info: Name & Email -->
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-bold text-slate-900 group-hover:text-teal-900 truncate leading-tight flex items-center gap-1">
-                  <span>{{ store.roleConfig().name }}</span>
+                  <span>{{ displayName() }}</span>
                 </div>
                 <div class="text-[10px] text-slate-500 truncate leading-tight mt-0.5">
                   {{ userEmail() }}

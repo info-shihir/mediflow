@@ -7,15 +7,22 @@ import { PharmacyStore } from '../state/pharmacy-store';
 export class AuthInterceptor implements HttpInterceptor {
   private store = inject(PharmacyStore);
 
-  intercept(req: HttpRequest<any>, next: HttpHandler): Observable<HttpEvent<any>> {
-    const token = this.store.jwtToken();
-    let authReq = req;
-    if (token && req.url.startsWith('/api')) {
-      authReq = req.clone({
-        setHeaders: { Authorization: `Bearer ${token}` },
-        withCredentials: true,
-      });
+  intercept(req: HttpRequest<unknown>, next: HttpHandler): Observable<HttpEvent<unknown>> {
+    if (!req.url.startsWith('/api')) {
+      return next.handle(req);
     }
-    return next.handle(authReq);
+
+    const token = this.store.jwtToken();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    return next.handle(
+      req.clone({
+        setHeaders: headers,
+        withCredentials: true,
+      }),
+    );
   }
 }

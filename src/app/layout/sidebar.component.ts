@@ -19,17 +19,20 @@ export class Sidebar {
   readonly isOpen = input<boolean>(false);
   readonly closeSidebar = output<void>();
 
+  readonly displayName = computed(
+    () => this.store.currentProfile().name || this.store.roleConfig().name,
+  );
+
   readonly userEmail = computed(() => {
-    const role = this.store.currentRole();
-    switch (role) {
-      case 'Admin': return 'admin@mediflow.io';
-      case 'Pharmacist': return 'pharmacist@mediflow.io';
-      case 'Cashier': return 'cashier@mediflow.io';
-      case 'Inventory': return 'inventory@mediflow.io';
-      case 'BranchManager': return 'branch@mediflow.io';
-      default: return 'staff@mediflow.io';
-    }
+    const live = this.store.liveProfile();
+    if (live?.email) return live.email;
+    if (this.store.authUsername()) return this.store.authUsername();
+    return this.store.currentProfile().email || 'staff@mediflow.io';
   });
+
+  readonly avatarInitials = computed(
+    () => this.store.profileInitials() || this.store.roleConfig().initials || '??',
+  );
 
   onRoleChange(event: Event) {
     const val = (event.target as HTMLSelectElement).value as UserRole;

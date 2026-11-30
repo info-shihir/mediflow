@@ -135,6 +135,55 @@ export interface UserProfile {
   avatarBg: string;
   bio?: string;
   joinedDate: string;
+  designation?: string;
+  department?: string;
+  username?: string;
+  employeeId?: number | null;
+  initials?: string;
+}
+
+export interface LiveProfile {
+  username: string;
+  roles: string[];
+  permissions: string[];
+  employeeId: number | null;
+  employeeCode: string | null;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  designation: string | null;
+  department: string | null;
+  branch: string | null;
+  joinDate: string | null;
+  status: string | null;
+  notes: string | null;
+  shift: string | null;
+  pin: string | null;
+  twoFactorEnabled: boolean;
+  avatarBg: string;
+}
+
+export interface ProfileActivityItem {
+  id: number;
+  occurredAt: string;
+  type: string;
+  principal: string;
+  ip: string | null;
+  detail: string | null;
+}
+
+export interface ProfileUpdateRequest {
+  fullName?: string;
+  email?: string | null;
+  phone?: string | null;
+  designation?: string;
+  department?: string | null;
+  branch?: string;
+  notes?: string | null;
+  shift?: string | null;
+  pin?: string | null;
+  twoFactorEnabled?: boolean;
+  avatarBg?: string | null;
 }
 
 export type FefoUrgency = 'critical' | 'warning' | 'attention';
@@ -205,6 +254,59 @@ export interface RoleView {
 export interface PermissionView {
   name: string;
   description?: string;
+}
+
+export interface AdminUserView {
+  id: number;
+  username: string;
+  enabled: boolean;
+  locked: boolean;
+  roles: string[];
+  employeeId?: number | null;
+  employeeCode?: string | null;
+  employeeName?: string | null;
+}
+
+export interface CreateAdminUserRequest {
+  employeeId: number;
+  password: string;
+  roles: string[];
+}
+
+export interface UpdateAdminUserRequest {
+  employeeId?: number;
+  roles?: string[];
+  enabled?: boolean;
+  password?: string;
+}
+
+export interface EmployeeRecord {
+  id: number;
+  employeeCode: string;
+  fullName: string;
+  email?: string;
+  phone?: string;
+  designation: string;
+  department?: string;
+  branch: string;
+  joinDate?: string;
+  status: string;
+  linkedUsername?: string;
+  notes?: string;
+}
+
+export interface EmployeeSaveRequest {
+  id?: number;
+  fullName: string;
+  email?: string;
+  phone?: string;
+  designation: string;
+  department?: string;
+  branch: string;
+  joinDate?: string | null;
+  status: string;
+  linkedUsername?: string;
+  notes?: string;
 }
 
 export interface FefoBatchSuggestion {

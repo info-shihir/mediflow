@@ -1,0 +1,99 @@
+:host {
+  display: block;
+}
+
+.perm-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 1.75rem;
+  row-gap: 0.85rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #f1f5f9;
+}
+
+.perm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  user-select: none;
+  min-width: 0;
+
+  input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+
+  .perm-box {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    border: 2px solid #cbd5e1;
+    background: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+
+    mat-icon {
+      font-size: 14px;
+      width: 14px;
+      height: 14px;
+      line-height: 14px;
+      color: #fff;
+      opacity: 0;
+      transform: scale(0.7);
+      transition:
+        opacity 120ms ease,
+        transform 120ms ease;
+    }
+  }
+
+  .perm-label {
+    font-size: 13px;
+    line-height: 1.2;
+    font-weight: 500;
+    color: #475569;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &:hover .perm-box {
+    border-color: #94a3b8;
+  }
+
+  input:focus-visible + .perm-box {
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+  }
+
+  input:checked + .perm-box {
+    background: #2563eb;
+    border-color: #2563eb;
+
+    mat-icon {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  input:checked ~ .perm-label {
+    color: #334155;
+  }
+}
+
+@media (max-width: 640px) {
+  .perm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1rem;
+  }
+}

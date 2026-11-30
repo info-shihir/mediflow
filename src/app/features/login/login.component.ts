@@ -360,20 +360,35 @@ export class Login {
     const username = this.loginForm.controls.username.value.toLowerCase().trim();
     const password = this.loginForm.controls.password.value;
 
-    // Obtain CSRF token cookie first
-    this.http.get('/api/auth/csrf', { responseType: 'text' }).subscribe({
+    interface MeResponse {
+      username: string;
+      roles: string[];
+      permissions: string[];
+      token?: string;
+    }
+
+    // Obtain CSRF token cookie first (Spring CookieCsrfTokenRepository)
+    this.http.get('/api/auth/csrf', { responseType: 'text', withCredentials: true }).subscribe({
       next: () => {
-        // Perform real login against backend
         this.http
-          .post<any>('/api/auth/login', { username: username, password }, { withCredentials: true })
+          .post<MeResponse>(
+            '/api/auth/login',
+            { username, password },
+            { withCredentials: true },
+          )
           .subscribe({
             next: (res) => {
-              // Store JWT token from backend
-              this.store.setToken(res.token);
-              // this.store.loadInitialData(); // Removed – store loads data lazily after login
+              this.store.applySession({
+                token: res.token,
+                username: res.username,
+                roles: res.roles ?? [],
+                permissions: res.permissions ?? [],
+              });
+              this.store.loadLiveProfile();
+              this.store.loadInitialData();
               this.store.showToast(
                 'Welcome Back',
-                `Signed in successfully as ${this.store.roleConfig().name}.`,
+                `Signed in as ${res.username}.`,
                 'success',
               );
               this.router.navigate(['/dashboard']);
@@ -388,7 +403,7 @@ export class Login {
           });
       },
       error: () => {
-        this.errorMessage.set('Failed to obtain CSRF token');
+        this.errorMessage.set('Failed to obtain CSRF token — is the Spring backend running on :8080?');
         this.isSubmitting.set(false);
       },
     });

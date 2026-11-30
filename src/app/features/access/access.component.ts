@@ -1,75 +1,146 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  OnInit,
   inject,
+  signal,
 } from '@angular/core';
-import { PharmacyApi } from '../../core/services/pharmacy-api';
-import { UserRole } from '../../core/models/pharmacy.models';
-import { MatIconModule } from '@angular/material/icon';
-import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { PharmacyStore } from '../../core/state/pharmacy-store';
+import {PharmacyApi} from '../../core/services/pharmacy-api';
+import {AdminUserView, UserRole} from '../../core/models/pharmacy.models';
+import {MatIconModule} from '@angular/material/icon';
+import {CommonModule} from '@angular/common';
+import {FormsModule} from '@angular/forms';
+import {PharmacyStore} from '../../core/state/pharmacy-store';
 
 @Component({
-
   selector: 'app-access',
   imports: [CommonModule, MatIconModule, FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './access.component.html',
-
   styleUrls: ['./access.component.scss'],
 })
-export class Access {
+export class Access implements OnInit {
   private readonly api = inject(PharmacyApi);
   readonly store = inject(PharmacyStore);
-  readonly roles$ = this.api.getRoles();
+
+  readonly users = signal<AdminUserView[]>([]);
+  readonly availableRoles = signal<string[]>([]);
+  readonly usersLoading = signal(false);
+  readonly creating = signal(false);
+
+  newUsername = '';
+  newPassword = '';
+  selectedRole = 'PHARMACIST';
+  showPassword = false;
 
   readonly capabilities = [
-    { name: 'Dashboard', key: 'dashboard' },
-    { name: 'Sale', key: 'sale' },
-    { name: 'Inventory', key: 'inventory' },
-    { name: 'Prescription', key: 'prescription' },
-    { name: 'Purchase', key: 'purchase' },
-    { name: 'Reorder', key: 'reorder' },
-    { name: 'Return', key: 'return' },
-    { name: 'Branch', key: 'branch' },
-    { name: 'Audit', key: 'audit' },
-    { name: 'Settings', key: 'settings' },
-    { name: 'Reports', key: 'reports' },
+    {name: 'Dashboard', key: 'dashboard'},
+    {name: 'Sale', key: 'sale'},
+    {name: 'Inventory', key: 'inventory'},
+    {name: 'Prescription', key: 'prescription'},
+    {name: 'Purchase', key: 'purchase'},
+    {name: 'Reorder', key: 'reorder'},
+    {name: 'Return', key: 'return'},
+    {name: 'Branch', key: 'branch'},
+    {name: 'Audit', key: 'audit'},
+    {name: 'Settings', key: 'settings'},
+    {name: 'Reports', key: 'reports'},
   ];
-  newRoleName = '';
-  newRolePerms = new Set<string>();
 
-  togglePermission(key: string) {
-    if (this.newRolePerms.has(key)) {
-      this.newRolePerms.delete(key);
-    } else {
-      this.newRolePerms.add(key);
-    }
-  }
+  readonly allRoles: UserRole[] = [
+    'Admin',
+    'Pharmacist',
+    'Cashier',
+    'Inventory',
+    'BranchManager',
+  ];
 
-  createRole() {
-    const name = this.newRoleName.trim();
-    const perms = Array.from(this.newRolePerms);
-    if (!name) {
-      this.store.showToast('Error', 'Role name is required', 'error');
-      return;
-    }
-    this.api.createRole({name, permissions: perms}).subscribe((role) => {
-      this.store.showToast('Role Created', `Role "${role.name}" added.`, 'success');
-      // Reset form
-      this.newRoleName = '';
-      this.newRolePerms.clear();
+  private readonly capabilityPrefixes: Record<string, string[]> = {
+    dashboard: [],
+    sale: ['sale:'],
+    inventory: ['batch:'],
+    prescription: ['prescription:'],
+    purchase: ['purchase:'],
+    reorder: ['purchase:', 'batch:'],
+    return: ['return:'],
+    branch: ['transfer:'],
+    audit: ['ops_audit:', 'audit:'],
+    settings: ['user:', 'role:'],
+    reports: ['sale:', 'batch:', 'ops_audit:'],
+  };
+
+  ngOnInit() {
+    this.reloadUsers();
+    this.api.getRoles().subscribe((roles) => {
+      const names = roles.map((r) => r.name).sort();
+      this.availableRoles.set(names);
+      if (names.length && !names.includes(this.selectedRole)) {
+        this.selectedRole = names[0];
+      }
     });
   }
 
-  readonly allRoles: UserRole[] = ['Admin','Pharmacist','Cashier','Inventory','BranchManager'];
+  canManageUsers(): boolean {
+    const perms = this.store.authPermissions();
+    return (
+      this.store.authRoles().includes('ADMIN') ||
+      perms.includes('user:create') ||
+      perms.includes('user:read')
+    );
+  }
+
+  reloadUsers() {
+    if (!this.canManageUsers()) return;
+    this.usersLoading.set(true);
+    this.api.getUsers().subscribe({
+      next: (list) => {
+        this.users.set(list);
+        this.usersLoading.set(false);
+      },
+      error: () => this.usersLoading.set(false),
+    });
+  }
+
+  createUser() {
+    // Legacy Access page — user creation now requires an employee and lives on /users.
+    this.store.showToast(
+      'Use Users page',
+      'Create logins from Employee setup via Users. This page is redirected.',
+      'warn',
+    );
+  }
+
+  toggleEnabled(user: AdminUserView) {
+    if (user.username === this.store.authUsername()) {
+      this.store.showToast('Not allowed', 'You cannot change your own enabled status.', 'warn');
+      return;
+    }
+    this.api.setUserEnabled(user.id, !user.enabled).subscribe({
+      next: (updated) => {
+        this.users.update((list) =>
+          list.map((u) => (u.id === updated.id ? updated : u)),
+        );
+        this.store.showToast(
+          'User updated',
+          `${updated.username} is now ${updated.enabled ? 'enabled' : 'disabled'}.`,
+          'success',
+        );
+      },
+      error: (err: Error) => {
+        this.store.showToast('Update failed', err.message, 'error');
+      },
+    });
+  }
 
   isAllowed(role: UserRole, key: string): boolean {
-    // Prefer backend-provided permissions if available; otherwise fall back to static demo matrix.
     const backendPermissions = this.store.authPermissions();
     if (backendPermissions && backendPermissions.length > 0) {
-      return backendPermissions.includes(key);
+      if (this.store.authRoles().includes('ADMIN')) return true;
+      const prefixes = this.capabilityPrefixes[key] ?? [`${key}:`];
+      if (prefixes.length === 0) return true;
+      return prefixes.some((prefix) =>
+        backendPermissions.some((p) => p.startsWith(prefix) || p === key),
+      );
     }
     const roleMap: Record<UserRole, string[]> = {
       Admin: [
@@ -86,14 +157,7 @@ export class Access {
       ],
       Pharmacist: ['dashboard', 'sale', 'inventory', 'prescription', 'return', 'reports'],
       Cashier: ['dashboard', 'sale', 'return'],
-      Inventory: [
-        'dashboard',
-        'inventory',
-        'purchase',
-        'reorder',
-        'branch',
-        'reports',
-      ],
+      Inventory: ['dashboard', 'inventory', 'purchase', 'reorder', 'branch', 'reports'],
       BranchManager: [
         'dashboard',
         'sale',

@@ -38,7 +38,10 @@ export class Topbar {
           copilot: 'AI Pharmacy Copilot',
           branches: 'Branches & Transfers',
           audit: 'Audit History',
-          access: 'Roles & Permissions',
+          users: 'Users',
+          roles: 'Roles',
+          employees: 'Employee setup',
+          access: 'Users',
           reports: 'Reports & Analytics',
           settings: 'Settings',
         };

@@ -1,0 +1,299 @@
+<div class="space-y-6">
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900">Users</h1>
+      <p class="text-xs text-slate-500 mt-0.5">
+        Create logins from employee profiles, then manage roles and status.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg px-3 py-2"
+        (click)="reloadUsers()"
+      >
+        <mat-icon class="text-sm w-3.5 h-3.5">refresh</mat-icon>
+        Refresh
+      </button>
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg px-3.5 py-2 shadow-xs"
+        (click)="openCreate()"
+      >
+        <mat-icon class="text-sm w-4 h-4">add</mat-icon>
+        New user
+      </button>
+    </div>
+  </header>
+
+  <section class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+    <div class="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h2 class="text-sm font-bold text-slate-900">User directory</h2>
+        <p class="text-[11px] text-slate-500">
+          {{ filteredUsers().length }} accounts · click Edit to update
+        </p>
+      </div>
+      <div class="relative w-full sm:w-64">
+        <mat-icon class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-base w-4 h-4">
+          search
+        </mat-icon>
+        <input
+          type="search"
+          [(ngModel)]="searchTerm"
+          placeholder="Search users…"
+          class="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+        />
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr class="bg-slate-50 text-[10px] text-slate-500 uppercase font-bold border-b border-slate-200">
+            <th class="py-2.5 px-4">User</th>
+            <th class="py-2.5 px-4">Employee</th>
+            <th class="py-2.5 px-4">Roles</th>
+            <th class="py-2.5 px-4">Status</th>
+            <th class="py-2.5 px-4 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 text-slate-700">
+          @if (loading()) {
+            <tr>
+              <td colspan="5" class="py-8 px-4 text-center text-slate-400">Loading users…</td>
+            </tr>
+          } @else if (filteredUsers().length === 0) {
+            <tr>
+              <td colspan="5" class="py-10 px-4 text-center">
+                <p class="text-sm font-semibold text-slate-700">No users found</p>
+                <p class="text-[11px] text-slate-500 mt-1">
+                  Create an employee first, then provision their login here.
+                </p>
+                <button
+                  type="button"
+                  class="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg px-3.5 py-2"
+                  (click)="openCreate()"
+                >
+                  <mat-icon class="text-sm w-4 h-4">add</mat-icon>
+                  New user
+                </button>
+              </td>
+            </tr>
+          } @else {
+            @for (user of filteredUsers(); track user.id) {
+              <tr class="hover:bg-slate-50/70 transition-colors">
+                <td class="py-3 px-4 font-semibold text-slate-900">{{ user.username }}</td>
+                <td class="py-3 px-4">
+                  @if (user.employeeName) {
+                    <div class="font-semibold text-slate-800">{{ user.employeeName }}</div>
+                    <div class="text-[11px] text-slate-400 font-mono mt-0.5">
+                      {{ user.employeeCode }}
+                    </div>
+                  } @else {
+                    <span class="text-slate-400">—</span>
+                  }
+                </td>
+                <td class="py-3 px-4">
+                  <div class="flex flex-wrap gap-1">
+                    @for (role of user.roles; track role) {
+                      <span class="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-100 font-mono text-[10px]">
+                        {{ role }}
+                      </span>
+                    }
+                  </div>
+                </td>
+                <td class="py-3 px-4">
+                  @if (user.locked) {
+                    <span class="text-amber-700 font-semibold">Locked</span>
+                  } @else if (user.enabled) {
+                    <span class="text-emerald-700 font-semibold">Enabled</span>
+                  } @else {
+                    <span class="text-slate-400 font-semibold">Disabled</span>
+                  }
+                </td>
+                <td class="py-3 px-4 text-right whitespace-nowrap">
+                  <button
+                    type="button"
+                    class="text-[11px] font-bold text-teal-700 hover:text-teal-900 mr-3"
+                    (click)="openEdit(user)"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="text-[11px] font-bold text-slate-600 hover:text-teal-800"
+                    (click)="toggleEnabled(user)"
+                  >
+                    {{ user.enabled ? 'Disable' : 'Enable' }}
+                  </button>
+                </td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+@if (formOpen()) {
+  <div
+    class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40"
+    (click)="closeForm()"
+  >
+    <div
+      class="w-full sm:max-w-md max-h-[92vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 overflow-hidden flex flex-col"
+      (click)="$event.stopPropagation()"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-label]="formMode() === 'create' ? 'Create user' : 'Edit user'"
+    >
+      <div class="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">
+            {{ formMode() === 'create' ? 'Create user' : 'Edit user' }}
+          </h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">
+            @if (formMode() === 'create') {
+              Login is created from an employee profile
+            } @else {
+              <span class="font-mono">{{ editingUser()?.username }}</span>
+            }
+          </p>
+        </div>
+        <button
+          type="button"
+          class="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          (click)="closeForm()"
+          aria-label="Close"
+        >
+          <mat-icon class="text-xl w-5 h-5">close</mat-icon>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <label class="block space-y-1">
+          <span class="text-[11px] font-bold text-slate-600 uppercase tracking-wide">Employee *</span>
+          <select
+            [(ngModel)]="formEmployeeId"
+            class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold focus:outline-none cursor-pointer"
+          >
+            <option [ngValue]="null">Select employee…</option>
+            @for (
+              emp of formMode() === 'create' ? eligibleEmployees() : editEmployeeOptions();
+              track emp.id
+            ) {
+              <option [ngValue]="emp.id">
+                {{ emp.fullName }} ({{ emp.employeeCode }})
+              </option>
+            }
+          </select>
+          @if (formMode() === 'create' && eligibleEmployees().length === 0) {
+            <span class="text-[11px] text-amber-700">
+              No eligible employees. Create an Active employee without a linked login first.
+            </span>
+          } @else if (formMode() === 'edit' && editEmployeeOptions().length === 0) {
+            <span class="text-[11px] text-amber-700">
+              No employee available to link. Create an Active employee first.
+            </span>
+          } @else if (derivedUsername()) {
+            <span class="text-[11px] text-slate-500">
+              @if (formMode() === 'create') {
+                Username will be
+              } @else {
+                Login username
+              }
+              <code class="font-mono font-semibold text-teal-800">{{ derivedUsername() }}</code>
+              @if (formMode() === 'edit' && derivedUsername() !== editingUser()?.username) {
+                <span class="text-amber-700"> · will update on save</span>
+              }
+            </span>
+          }
+        </label>
+
+        <label class="block space-y-1">
+          <span class="text-[11px] font-bold text-slate-600 uppercase tracking-wide">Role *</span>
+          <select
+            [(ngModel)]="formRole"
+            class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold focus:outline-none cursor-pointer"
+          >
+            @for (role of availableRoles(); track role) {
+              <option [value]="role">{{ role }}</option>
+            }
+          </select>
+        </label>
+
+        @if (formMode() === 'edit') {
+          <label class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 cursor-pointer">
+            <span class="text-xs font-semibold text-slate-800">Account enabled</span>
+            <input type="checkbox" class="accent-teal-700 w-4 h-4" [(ngModel)]="formEnabled" />
+          </label>
+        }
+
+        <label class="block space-y-1">
+          <span class="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
+            @if (formMode() === 'create') {
+              Password *
+            } @else {
+              New password
+              <span class="font-normal text-slate-400 normal-case tracking-normal">(optional)</span>
+            }
+          </span>
+          <div class="relative">
+            <input
+              [type]="showPassword ? 'text' : 'password'"
+              [(ngModel)]="formPassword"
+              autocomplete="new-password"
+              [placeholder]="
+                formMode() === 'create' ? 'At least 12 characters' : 'Leave blank to keep current'
+              "
+              class="w-full px-3 py-2 pr-10 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+            />
+            <button
+              type="button"
+              class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              (click)="showPassword = !showPassword"
+            >
+              <mat-icon class="text-base w-4 h-4">
+                {{ showPassword ? 'visibility_off' : 'visibility' }}
+              </mat-icon>
+            </button>
+          </div>
+          @if (formMode() === 'edit') {
+            <span class="text-[11px] text-slate-500">Changing password signs the user out.</span>
+          }
+        </label>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100"
+          (click)="closeForm()"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50"
+          [disabled]="
+            saving() ||
+            formEmployeeId == null ||
+            (formMode() === 'create' && eligibleEmployees().length === 0) ||
+            (formMode() === 'edit' && editEmployeeOptions().length === 0)
+          "
+          (click)="save()"
+        >
+          @if (saving()) {
+            Saving…
+          } @else if (formMode() === 'create') {
+            Create user
+          } @else {
+            Save changes
+          }
+        </button>
+      </div>
+    </div>
+  </div>
+}

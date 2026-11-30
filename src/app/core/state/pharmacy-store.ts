@@ -15,6 +15,9 @@ import {
   UserRole,
   RoleConfig,
   UserProfile,
+  LiveProfile,
+  ProfileActivityItem,
+  ProfileUpdateRequest,
   FefoNotification,
   FefoUrgency,
   StorageZone,
@@ -86,6 +89,8 @@ export interface PharmacyState {
   copilotMessages: CopilotMessage[];
   settings: PharmacySettings;
   userProfiles: Record<UserRole, UserProfile>;
+  liveProfile: LiveProfile | null;
+  profileActivity: ProfileActivityItem[];
   discount: number;
 }
 
@@ -106,7 +111,9 @@ const ROLES_MAP: Record<UserRole, RoleConfig> = {
       'copilot',
       'branches',
       'audit',
-      'access',
+      'users',
+      'roles',
+      'employees',
       'reports',
       'settings',
       'profile',
@@ -168,6 +175,7 @@ const ROLES_MAP: Record<UserRole, RoleConfig> = {
       'reorder',
       'returns',
       'branches',
+      'employees',
       'reports',
       'profile',
     ],
@@ -280,9 +288,46 @@ const initialState: PharmacyState = {
       joinedDate: 'Aug 12, 2024',
     },
   },
+  liveProfile: null,
+  profileActivity: [],
 };
 
 let toastCounter = 1;
+
+function initialsFromName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function mapLiveToUserProfile(live: LiveProfile): UserProfile {
+  const joined = live.joinDate
+    ? new Date(live.joinDate).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : '—';
+  return {
+    name: live.fullName || live.username,
+    email: live.email || live.username,
+    phone: live.phone || '',
+    licenseNumber: live.employeeCode || live.username,
+    branch: live.branch || '',
+    shift: live.shift || '',
+    pin: live.pin || '',
+    twoFactorEnabled: live.twoFactorEnabled,
+    avatarBg: live.avatarBg || '#D6F599',
+    bio: live.notes || '',
+    joinedDate: joined,
+    designation: live.designation || undefined,
+    department: live.department || undefined,
+    username: live.username,
+    employeeId: live.employeeId,
+    initials: initialsFromName(live.fullName || live.username),
+  };
+}
 
 export const PharmacyStore = signalStore(
   {providedIn: 'root'},
@@ -339,9 +384,21 @@ export const PharmacyStore = signalStore(
 
     const todaySales = computed(() => 86 + store.sales().length);
 
-    const currentProfile = computed(
-      () => store.userProfiles()[store.currentRole()],
-    );
+    const currentProfile = computed(() => {
+      const live = store.liveProfile();
+      if (live) {
+        return mapLiveToUserProfile(live);
+      }
+      return store.userProfiles()[store.currentRole()];
+    });
+
+    const profileInitials = computed(() => {
+      const live = store.liveProfile();
+      if (live?.fullName) {
+        return initialsFromName(live.fullName);
+      }
+      return ROLES_MAP[store.currentRole()].initials;
+    });
 
     const fefoNotifications = computed<FefoNotification[]>(() => {
       const today = new Date('2026-10-13').getTime();
@@ -610,6 +667,7 @@ export const PharmacyStore = signalStore(
     return {
       roleConfig,
       currentProfile,
+      profileInitials,
       lowStockBatches,
       nearExpiryBatches,
       fefoNotifications,
@@ -650,9 +708,36 @@ export const PharmacyStore = signalStore(
       }, 3500);
     }
 
+    const ACTION_PERMISSION_PREFIXES: Record<string, string[]> = {
+      sale: ['sale:'],
+      inventory: ['batch:'],
+      prescription: ['prescription:'],
+      purchase: ['purchase:'],
+      reorder: ['purchase:', 'batch:'],
+      return: ['return:'],
+      branch: ['transfer:'],
+      settings: ['user:', 'role:'],
+      audit: ['ops_audit:', 'audit:'],
+    };
+
+    function permissionCovers(actionOrPermission: string): boolean {
+      const perms = store.authPermissions();
+      if (perms.includes(actionOrPermission)) return true;
+      if (perms.includes('ROLE_ADMIN') || store.authRoles().includes('ADMIN')) {
+        // ADMIN holds every pharmacy permission via DB grants; also allow UI actions.
+        if (!actionOrPermission.includes(':')) return true;
+      }
+      const prefixes = ACTION_PERMISSION_PREFIXES[actionOrPermission] ?? [
+        `${actionOrPermission}:`,
+      ];
+      return prefixes.some((prefix) =>
+        perms.some((p) => p === prefix.slice(0, -1) || p.startsWith(prefix)),
+      );
+    }
+
     function canPerform(action: string): boolean {
       const allowedByRole = store.roleConfig().actions.includes(action);
-      const allowedByPermission = store.authPermissions().includes(action);
+      const allowedByPermission = permissionCovers(action);
       const allowed = allowedByRole || allowedByPermission;
       if (!allowed) {
         showToast(
@@ -665,11 +750,39 @@ export const PharmacyStore = signalStore(
     }
 
     function canAccessPage(page: string): boolean {
-      return store.roleConfig().pages.includes(page);
+      if (store.roleConfig().pages.includes(page)) {
+        return true;
+      }
+      // Admin screens are driven by backend grants, not only the demo UI role switcher.
+      const roles = store.authRoles().map((r) => r.toUpperCase());
+      const perms = store.authPermissions();
+      if (page === 'users' || page === 'access') {
+        return (
+          roles.includes('ADMIN') ||
+          perms.includes('user:read') ||
+          perms.includes('user:create')
+        );
+      }
+      if (page === 'roles') {
+        return (
+          roles.includes('ADMIN') ||
+          perms.includes('role:read') ||
+          perms.includes('role:create')
+        );
+      }
+      if (page === 'employees') {
+        return (
+          roles.includes('ADMIN') ||
+          roles.includes('BRANCH_MANAGER') ||
+          perms.includes('employee:read') ||
+          perms.includes('employee:create')
+        );
+      }
+      return false;
     }
 
     function hasPermission(permission: string): boolean {
-      const allowed = store.authPermissions().includes(permission);
+      const allowed = permissionCovers(permission);
       if (!allowed) {
         showToast(
           'Permission denied',
@@ -680,8 +793,110 @@ export const PharmacyStore = signalStore(
       return allowed;
     }
 
+    function mapBackendRoleToUi(roles: string[] | Set<string> | unknown): UserRole {
+      const list = Array.isArray(roles)
+        ? roles
+        : roles instanceof Set
+          ? Array.from(roles)
+          : roles && typeof roles === 'object'
+            ? Object.values(roles as Record<string, string>)
+            : [];
+      const normalized = list.map((r) => String(r).toUpperCase());
+      if (normalized.includes('ADMIN')) return 'Admin';
+      if (normalized.includes('PHARMACIST')) return 'Pharmacist';
+      if (normalized.includes('CASHIER')) return 'Cashier';
+      if (normalized.includes('INVENTORY')) return 'Inventory';
+      if (normalized.includes('BRANCH_MANAGER')) return 'BranchManager';
+      return 'Admin';
+    }
+
     function setToken(token: string) {
       patchState(store, { jwtToken: token });
+    }
+
+    function toStringList(value: string[] | Set<string> | unknown): string[] {
+      if (Array.isArray(value)) return value.map(String);
+      if (value instanceof Set) return Array.from(value).map(String);
+      if (value && typeof value === 'object') {
+        return Object.values(value as Record<string, string>).map(String);
+      }
+      return [];
+    }
+
+    function applySession(session: {
+      token?: string | null;
+      username: string;
+      roles: string[] | Set<string> | unknown;
+      permissions: string[] | Set<string> | unknown;
+    }) {
+      const roles = toStringList(session.roles);
+      const permissions = toStringList(session.permissions);
+      patchState(store, {
+        isAuthenticated: true,
+        jwtToken: session.token ?? store.jwtToken(),
+        authUsername: session.username,
+        authRoles: roles,
+        authPermissions: permissions,
+        currentRole: mapBackendRoleToUi(roles),
+      });
+    }
+
+    function clearSession() {
+      patchState(store, {
+        isAuthenticated: false,
+        jwtToken: '',
+        authUsername: '',
+        authRoles: [],
+        authPermissions: [],
+        liveProfile: null,
+        profileActivity: [],
+      });
+    }
+
+    function setLiveProfile(profile: LiveProfile | null) {
+      patchState(store, {liveProfile: profile});
+    }
+
+    function loadLiveProfile() {
+      return api.getProfile().subscribe({
+        next: (profile) => {
+          patchState(store, {liveProfile: profile});
+        },
+        error: (err: Error) => {
+          showToast('Profile load failed', err.message, 'error');
+        },
+      });
+    }
+
+    function loadProfileActivity() {
+      return api.getProfileActivity(25).subscribe({
+        next: (items) => {
+          patchState(store, {profileActivity: items});
+        },
+      });
+    }
+
+    function saveLiveProfile(payload: ProfileUpdateRequest) {
+      return api.updateProfile(payload).subscribe({
+        next: (profile) => {
+          patchState(store, {liveProfile: profile});
+          showToast('Profile updated', 'Your profile was saved successfully.', 'success');
+        },
+        error: (err: Error) => {
+          showToast('Profile update failed', err.message, 'error');
+        },
+      });
+    }
+
+    function changePassword(currentPassword: string, newPassword: string) {
+      return api.changePassword(currentPassword, newPassword).subscribe({
+        next: () => {
+          showToast('Password changed', 'Your password was updated successfully.', 'success');
+        },
+        error: (err: Error) => {
+          showToast('Password change failed', err.message, 'error');
+        },
+      });
     }
 
     function allocateFEFO(sku: string, qty: number): CartAllocation[] | null {
@@ -1013,6 +1228,8 @@ export const PharmacyStore = signalStore(
       canAccessPage,
       hasPermission,
       setToken,
+      applySession,
+      clearSession,
 
       setRole(role: UserRole) {
         patchState(store, {currentRole: role});
@@ -1024,6 +1241,23 @@ export const PharmacyStore = signalStore(
       },
 
       updateUserProfile(data: Partial<UserProfile>) {
+        const live = store.liveProfile();
+        if (live) {
+          saveLiveProfile({
+            fullName: data.name ?? live.fullName,
+            email: data.email ?? live.email,
+            phone: data.phone ?? live.phone,
+            branch: data.branch ?? live.branch ?? undefined,
+            shift: data.shift ?? live.shift,
+            notes: data.bio ?? live.notes,
+            pin: data.pin ?? live.pin,
+            twoFactorEnabled: data.twoFactorEnabled ?? live.twoFactorEnabled,
+            avatarBg: data.avatarBg ?? live.avatarBg,
+            designation: data.designation ?? live.designation ?? undefined,
+            department: data.department ?? live.department,
+          });
+          return;
+        }
         const role = store.currentRole();
         const current = store.userProfiles()[role];
         const updated = {...current, ...data};
@@ -1039,6 +1273,12 @@ export const PharmacyStore = signalStore(
           'success',
         );
       },
+
+      setLiveProfile,
+      loadLiveProfile,
+      loadProfileActivity,
+      saveLiveProfile,
+      changePassword,
 
       setBatches(batches: BatchItem[]) {
         patchState(store, {batches});

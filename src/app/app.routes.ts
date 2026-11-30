@@ -62,9 +62,24 @@ export const routes: Routes = [
       import('./features/audit/audit.component').then((m) => m.Audit),
   },
   {
-    path: 'access',
+    path: 'users',
     loadComponent: () =>
-      import('./features/access/access.component').then((m) => m.Access),
+      import('./features/users/users.component').then((m) => m.Users),
+  },
+  {
+    path: 'roles',
+    loadComponent: () =>
+      import('./features/roles/roles.component').then((m) => m.Roles),
+  },
+  {
+    path: 'employees',
+    loadComponent: () =>
+      import('./features/employees/employees.component').then((m) => m.Employees),
+  },
+  {
+    path: 'access',
+    redirectTo: 'users',
+    pathMatch: 'full',
   },
   {
     path: 'reports',
