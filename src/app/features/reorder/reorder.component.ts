@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -20,12 +21,10 @@ interface ReorderProposal {
 }
 
 @Component({
-
   selector: 'app-reorder',
   imports: [MatIconModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reorder.component.html',
-
   styleUrls: ['./reorder.component.scss'],
 })
 export class Reorder {
@@ -35,7 +34,12 @@ export class Reorder {
   readonly proposals = signal<Map<string, ReorderProposal>>(new Map());
 
   constructor() {
-    this.initProposals();
+    effect(() => {
+      // Rebuild whenever branch or batch inventory changes
+      this.selectedBranch();
+      this.store.batches();
+      this.initProposals();
+    });
   }
 
   initProposals() {
@@ -48,7 +52,7 @@ export class Reorder {
           .batches()
           .filter((x) => x.sku === b.sku && x.branch === branch);
         const curStock = branchBatches.reduce((s, x) => s + x.stock, 0);
-        const reorder = branchBatches.reduce((s, x) => s + x.reorder, 0);
+        const reorder = Math.max(...branchBatches.map((x) => x.reorder), 0);
         const suggested = Math.max(reorder * 2 - curStock, 0);
 
         map.set(b.sku, {
@@ -56,10 +60,10 @@ export class Reorder {
           medicine: b.medicine,
           currentStock: curStock,
           reorderPoint: reorder,
-          suggestedQty: suggested > 0 ? suggested : 20,
+          suggestedQty: suggested,
           supplier: b.supplier,
           unitCost: b.cost,
-          included: curStock <= reorder,
+          included: suggested > 0 && curStock <= reorder,
         });
       }
     }
@@ -157,27 +161,26 @@ export class Reorder {
       'Suggested Qty',
       'Supplier',
       'Unit Cost',
-      'Estimated Total',
     ];
-    const rows = this.proposalList().map((p) => [
-      p.sku,
-      `"${p.medicine}"`,
-      this.selectedBranch(),
-      p.currentStock,
-      p.reorderPoint,
-      p.suggestedQty,
-      `"${p.supplier}"`,
-      p.unitCost,
-      p.suggestedQty * p.unitCost,
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], {type: 'text/csv'});
+    const rows = this.proposalList().map((p) =>
+      [
+        p.sku,
+        p.medicine,
+        this.selectedBranch(),
+        p.currentStock,
+        p.reorderPoint,
+        p.suggestedQty,
+        p.supplier,
+        p.unitCost,
+      ].join(','),
+    );
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'mediflow-reorder-proposals.csv';
+    a.download = `reorder-${this.selectedBranch()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    this.store.showToast('Proposals Exported', 'Downloaded reorder proposals.');
   }
 }

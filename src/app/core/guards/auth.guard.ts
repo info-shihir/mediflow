@@ -1,10 +1,11 @@
 import {inject} from '@angular/core';
 import {CanActivateFn, Router} from '@angular/router';
+import {map} from 'rxjs/operators';
 import {PharmacyStore} from '../state/pharmacy-store';
 
 /**
- * UX-only gate: hides routes when local state says logged out.
- * Real authentication is the backend SESSION cookie / JWT + /api/** authenticated filter.
+ * UX-only gate. If in-memory auth was cleared by reload, wait for /api/me restore.
+ * Real authentication is still the backend SESSION cookie / JWT.
  */
 export const authGuard: CanActivateFn = () => {
   const store = inject(PharmacyStore);
@@ -12,5 +13,7 @@ export const authGuard: CanActivateFn = () => {
   if (store.isAuthenticated()) {
     return true;
   }
-  return router.parseUrl('/login');
+  return store.restoreSession().pipe(
+    map((ok) => (ok ? true : router.parseUrl('/login'))),
+  );
 };

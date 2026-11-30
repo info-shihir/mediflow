@@ -9,30 +9,27 @@ import {
 import {Router} from '@angular/router';
 import {Observable, catchError, throwError} from 'rxjs';
 import {PharmacyStore} from '../state/pharmacy-store';
+import {readStoredJwt} from '../services/auth-session.storage';
 
 /**
  * Credentials + optional Bearer JWT only.
- * Security decisions (authn/authz/rate-limit/session) are enforced exclusively by the backend.
- * Route guards and UI hide/show are UX hints derived from /api/me — never trust them alone.
+ * Security decisions stay on the backend; this only forwards cookies/token.
+ *
+ * Note: withFetch() often turns `/api/...` into absolute URLs — match on pathname.
  */
 @Injectable()
 export class AuthInterceptor implements HttpInterceptor {
   constructor(private readonly injector: Injector) {}
 
   intercept(req: HttpRequest<unknown>, next: HttpHandler): Observable<HttpEvent<unknown>> {
-    if (!req.url.startsWith('/api')) {
+    if (!isApiRequest(req.url)) {
       return next.handle(req);
     }
 
     let headers = req.headers;
-    try {
-      const store = this.injector.get(PharmacyStore);
-      const token = (store.jwtToken?.() ?? '').trim();
-      if (token && !headers.has('Authorization')) {
-        headers = headers.set('Authorization', `Bearer ${token}`);
-      }
-    } catch {
-      /* store unavailable during early bootstrap */
+    const token = resolveJwt(this.injector);
+    if (token && !headers.has('Authorization')) {
+      headers = headers.set('Authorization', `Bearer ${token}`);
     }
 
     return next
@@ -44,27 +41,56 @@ export class AuthInterceptor implements HttpInterceptor {
       )
       .pipe(
         catchError((err: unknown) => {
-          if (err instanceof HttpErrorResponse && err.status === 401) {
-            const isAuthBootstrap =
-              req.url.includes('/api/auth/login') ||
-              req.url.includes('/api/auth/csrf') ||
-              req.url.includes('/api/me');
-            if (!isAuthBootstrap) {
-              try {
-                const store = this.injector.get(PharmacyStore);
-                store.clearSession();
-              } catch {
-                /* ignore */
-              }
-              try {
-                void this.injector.get(Router).navigateByUrl('/login');
-              } catch {
-                /* ignore */
-              }
+          if (err instanceof HttpErrorResponse && err.status === 401 && !isAuthBootstrap(req.url)) {
+            try {
+              this.injector.get(PharmacyStore).clearSession();
+            } catch {
+              /* ignore */
+            }
+            try {
+              void this.injector.get(Router).navigateByUrl('/login');
+            } catch {
+              /* ignore */
             }
           }
           return throwError(() => err);
         }),
       );
   }
+}
+
+function resolveJwt(injector: Injector): string {
+  try {
+    const fromStore = (injector.get(PharmacyStore).jwtToken() ?? '').trim();
+    if (fromStore) return fromStore;
+  } catch {
+    /* store unavailable during early bootstrap */
+  }
+  return readStoredJwt().trim();
+}
+
+function apiPath(url: string): string {
+  try {
+    if (/^https?:\/\//i.test(url)) {
+      return new URL(url).pathname;
+    }
+  } catch {
+    /* fall through */
+  }
+  const q = url.indexOf('?');
+  return q >= 0 ? url.slice(0, q) : url;
+}
+
+function isApiRequest(url: string): boolean {
+  const path = apiPath(url);
+  return path === '/api' || path.startsWith('/api/');
+}
+
+function isAuthBootstrap(url: string): boolean {
+  const path = apiPath(url);
+  return (
+    path === '/api/auth/login' ||
+    path === '/api/auth/csrf' ||
+    path === '/api/me'
+  );
 }

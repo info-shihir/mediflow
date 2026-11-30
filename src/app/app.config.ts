@@ -33,7 +33,8 @@ export const appConfig: ApplicationConfig = {
     { provide: HTTP_INTERCEPTORS, useClass: AuthInterceptor, multi: true },
     provideAppInitializer(() => {
       const store = inject(PharmacyStore);
-      // Restore Spring SESSION cookie + JWT before route guards run
+      // Restore Spring SESSION cookie + JWT before route guards run.
+      // Interceptor must attach credentials even when withFetch() absolutizes /api URLs.
       return firstValueFrom(
         store.restoreSession().pipe(
           tap((ok) => {

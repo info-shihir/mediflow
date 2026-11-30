@@ -392,13 +392,29 @@ export class Login implements OnInit {
                 permissions: res.permissions ?? [],
               });
               this.store.loadLiveProfile();
-              this.store.loadInitialData();
               this.store.showToast(
                 'Welcome Back',
                 `Signed in as ${res.username}.`,
                 'success',
               );
-              this.router.navigate(['/dashboard']);
+              // ── CSRF rotation fix ────────────────────────────────────
+              // Spring's CsrfAuthenticationStrategy rotates the XSRF-TOKEN
+              // cookie as part of login.  Angular's HttpXsrfCookieExtractor
+              // caches document.cookie; with withFetch() that cache may not
+              // yet reflect the new cookie when loadInitialData() fires its
+              // POST (search-list) requests, causing 403s on the first load.
+              //
+              // Fix: (1) navigate first so the browser has a chance to
+              //          settle the Set-Cookie from the login response, then
+              //      (2) re-call GET /api/auth/csrf – Spring writes the
+              //          rotated token back in a fresh Set-Cookie header,
+              //          forcing Angular's XSRF extractor cache to refresh
+              //          before any POST requests are built.
+              void this.router.navigate(['/dashboard']).then(() => {
+                this.http
+                  .get('/api/auth/csrf', { responseType: 'text', withCredentials: true })
+                  .subscribe({ complete: () => this.store.loadInitialData() });
+              });
             },
             error: () => {
               this.errorMessage.set('Login failed: Invalid credentials');

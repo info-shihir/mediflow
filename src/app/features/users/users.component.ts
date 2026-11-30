@@ -38,7 +38,7 @@ export class Users implements OnInit {
   searchTerm = '';
   formEmployeeId: number | null = null;
   formPassword = '';
-  formRole = 'PHARMACIST';
+  formRoles: string[] = ['PHARMACIST'];
   formEnabled = true;
   showPassword = false;
 
@@ -95,10 +95,24 @@ export class Users implements OnInit {
     this.api.getRoles().subscribe((roles) => {
       const names = roles.map((r) => r.name).sort();
       this.availableRoles.set(names);
-      if (names.length && !names.includes(this.formRole)) {
-        this.formRole = names[0];
+      if (names.length && this.formRoles.every((r) => !names.includes(r))) {
+        this.formRoles = [names[0]];
       }
     });
+  }
+
+  toggleFormRole(role: string, checked: boolean) {
+    if (checked) {
+      if (!this.formRoles.includes(role)) {
+        this.formRoles = [...this.formRoles, role];
+      }
+      return;
+    }
+    this.formRoles = this.formRoles.filter((r) => r !== role);
+  }
+
+  isFormRoleSelected(role: string): boolean {
+    return this.formRoles.includes(role);
   }
 
   reloadUsers() {
@@ -122,7 +136,7 @@ export class Users implements OnInit {
     this.editingUser.set(null);
     this.formEmployeeId = null;
     this.formPassword = '';
-    this.formRole = this.availableRoles()[0] ?? 'PHARMACIST';
+    this.formRoles = [this.availableRoles()[0] ?? 'PHARMACIST'];
     this.formEnabled = true;
     this.showPassword = false;
     this.formOpen.set(true);
@@ -138,7 +152,10 @@ export class Users implements OnInit {
     this.editingUser.set(user);
     this.formEmployeeId = user.employeeId ?? null;
     this.formPassword = '';
-    this.formRole = user.roles[0] ?? this.availableRoles()[0] ?? '';
+    this.formRoles =
+      user.roles.length > 0
+        ? [...user.roles]
+        : [this.availableRoles()[0] ?? ''].filter(Boolean);
     this.formEnabled = user.enabled;
     this.showPassword = false;
     this.formOpen.set(true);
@@ -169,8 +186,8 @@ export class Users implements OnInit {
       this.store.showToast('Validation', 'Password must be at least 12 characters.', 'warn');
       return;
     }
-    if (!this.formRole) {
-      this.store.showToast('Validation', 'Select a role.', 'warn');
+    if (!this.formRoles.length) {
+      this.store.showToast('Validation', 'Select at least one role.', 'warn');
       return;
     }
 
@@ -179,7 +196,7 @@ export class Users implements OnInit {
       .createUser({
         employeeId: this.formEmployeeId,
         password: this.formPassword,
-        roles: [this.formRole],
+        roles: [...this.formRoles],
       })
       .subscribe({
         next: (user) => {
@@ -208,8 +225,8 @@ export class Users implements OnInit {
       this.store.showToast('Validation', 'Employee is required.', 'warn');
       return;
     }
-    if (!this.formRole) {
-      this.store.showToast('Validation', 'Select a role.', 'warn');
+    if (!this.formRoles.length) {
+      this.store.showToast('Validation', 'Select at least one role.', 'warn');
       return;
     }
     if (this.formPassword && this.formPassword.length < 12) {
@@ -221,7 +238,7 @@ export class Users implements OnInit {
     this.api
       .updateUser(user.id, {
         employeeId: this.formEmployeeId,
-        roles: [this.formRole],
+        roles: [...this.formRoles],
         enabled: this.formEnabled,
         password: this.formPassword.trim() || undefined,
       })

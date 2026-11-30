@@ -1,6 +1,6 @@
 import {computed, inject} from '@angular/core';
 import {forkJoin, of} from 'rxjs';
-import {catchError, map, tap} from 'rxjs/operators';
+import {catchError, finalize, map, shareReplay, tap} from 'rxjs/operators';
 import {signalStore, withState, withComputed, withMethods, patchState} from '@ngrx/signals';
 import {PharmacyApi} from '../services/pharmacy-api';
 import {
@@ -397,11 +397,28 @@ export const PharmacyStore = signalStore(
     );
 
     const todayRevenue = computed(() => {
-      const fresh = store.sales().reduce((sum, s) => sum + s.total, 0);
-      return 24580 + fresh;
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      return store.sales()
+        .filter((s) => {
+          const t = new Date(s.date).getTime();
+          return t >= start.getTime() && t < end.getTime();
+        })
+        .reduce((sum, s) => sum + s.total, 0);
     });
 
-    const todaySales = computed(() => 86 + store.sales().length);
+    const todaySales = computed(() => {
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      return store.sales().filter((s) => {
+        const t = new Date(s.date).getTime();
+        return t >= start.getTime() && t < end.getTime();
+      }).length;
+    });
 
     const currentProfile = computed(() => {
       const live = store.liveProfile();
@@ -420,6 +437,9 @@ export const PharmacyStore = signalStore(
     });
 
     const fefoNotifications = computed<FefoNotification[]>(() => {
+      if (!store.settings().expiryAlerts) {
+        return [];
+      }
       const today = Date.now();
       const batchesWithStock = store.batches().filter((b) => b.stock > 0);
 
@@ -765,6 +785,17 @@ export const PharmacyStore = signalStore(
       audit: ['ops_audit:', 'audit:'],
     };
 
+    /** Mutating actions require write grants — read grants alone are not enough. */
+    const MUTATING_ACTION_ANY: Record<string, string[]> = {
+      sale: ['sale:create'],
+      prescription: ['prescription:create', 'prescription:update'],
+      purchase: ['purchase:create', 'purchase:update'],
+      reorder: ['purchase:create'],
+      return: ['return:create', 'return:update'],
+      branch: ['transfer:create', 'transfer:update'],
+      inventory: ['batch:create', 'batch:update'],
+    };
+
     /** Page → any of these permissions grants menu/route access. Empty = authenticated only. */
     const PAGE_PERMISSIONS: Record<string, string[]> = {
       dashboard: [],
@@ -828,9 +859,28 @@ export const PharmacyStore = signalStore(
       );
     }
 
-    /** Enforcing action check: toasts on deny. Driven only by backend grants. */
+    function auditActor(): {user: string; role: string} {
+      return {
+        user: store.authUsername() || 'system',
+        role: store.authRoles()[0] || store.roleConfig().label,
+      };
+    }
+
+    function resolveSellingBranch(): string {
+      const raw =
+        store.liveProfile()?.branch ||
+        store.userProfiles()[store.currentRole()]?.branch ||
+        'Dhanmondi';
+      return raw.split('(')[0].trim() || 'Dhanmondi';
+    }
+
+    /** Enforcing action check: toasts on deny. Mutating actions need write grants. */
     function canPerform(action: string): boolean {
-      const allowed = checkPermission(action);
+      if (hasRole('ADMIN')) return true;
+      const required = MUTATING_ACTION_ANY[action];
+      const allowed = required
+        ? required.some((perm) => store.authPermissions().includes(perm))
+        : checkPermission(action);
       if (!allowed) {
         showToast(
           'Permission denied',
@@ -939,11 +989,10 @@ export const PharmacyStore = signalStore(
       });
     }
 
-    /**
-     * Ask the backend (/api/me) whether this browser still has a valid session.
-     * Local JWT cache is optional; SESSION cookie + server grants are authoritative.
-     */
-    function restoreSession() {
+    /** Shared in-flight restore so APP_INITIALIZER + authGuard don't race duplicate /api/me calls. */
+    let restoreInFlight: ReturnType<typeof restoreSessionOnce> | null = null;
+
+    function restoreSessionOnce() {
       const stored = readStoredJwt();
       if (stored) {
         patchState(store, {jwtToken: stored});
@@ -963,6 +1012,25 @@ export const PharmacyStore = signalStore(
           return of(false);
         }),
       );
+    }
+
+    /**
+     * Ask the backend (/api/me) whether this browser still has a valid session.
+     * Local JWT cache is optional; SESSION cookie + server grants are authoritative.
+     */
+    function restoreSession() {
+      if (store.isAuthenticated()) {
+        return of(true);
+      }
+      if (!restoreInFlight) {
+        restoreInFlight = restoreSessionOnce().pipe(
+          finalize(() => {
+            restoreInFlight = null;
+          }),
+          shareReplay({bufferSize: 1, refCount: true}),
+        );
+      }
+      return restoreInFlight;
     }
 
     function logout() {
@@ -1022,9 +1090,18 @@ export const PharmacyStore = signalStore(
     }
 
     function allocateFEFO(sku: string, qty: number): CartAllocation[] | null {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const branch = resolveSellingBranch().toLowerCase();
       const matchingBatches = store
         .batches()
-        .filter((b) => b.sku === sku && b.stock > 0)
+        .filter((b) => {
+          if (b.sku !== sku || b.stock <= 0) return false;
+          if (b.branch.toLowerCase() !== branch) return false;
+          const exp = new Date(b.expiry);
+          exp.setHours(0, 0, 0, 0);
+          return exp.getTime() >= today.getTime();
+        })
         .sort((a, b) => a.expiry.localeCompare(b.expiry));
 
       const totalAvail = matchingBatches.reduce((s, b) => s + b.stock, 0);
@@ -1154,8 +1231,15 @@ export const PharmacyStore = signalStore(
         });
       }
 
-      // Filter only positive stock
-      let available = matches.filter((b) => b.stock > 0);
+      // Filter sellable stock (on hand and not expired)
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      let available = matches.filter((b) => {
+        if (b.stock <= 0) return false;
+        const exp = new Date(b.expiry);
+        exp.setHours(0, 0, 0, 0);
+        return exp.getTime() >= today.getTime();
+      });
 
       // Prioritize targeted branch if requested
       if (targetBranch) {
@@ -1411,6 +1495,10 @@ export const PharmacyStore = signalStore(
         patchState(store, {batches});
       },
 
+      setPrescriptions(prescriptions: PrescriptionItem[]) {
+        patchState(store, {prescriptions});
+      },
+
       toggleFEFO() {
         const next = !store.fefoEnabled();
         patchState(store, {fefoEnabled: next});
@@ -1543,26 +1631,90 @@ export const PharmacyStore = signalStore(
 
       loadInitialData() {
         patchState(store, {isLoading: true});
-        api.getBatches().subscribe((batches) => {
-          patchState(store, {batches});
+        let pending = 7;
+        let failed = 0;
+        const done = () => {
+          pending -= 1;
+          if (pending > 0) return;
+          patchState(store, {isLoading: false});
+          if (failed > 0) {
+            showToast(
+              'Sync incomplete',
+              `${failed} data feed(s) failed — previous values were kept where possible.`,
+              'warn',
+            );
+          }
+        };
+
+        api.getBatches().subscribe({
+          next: (batches) => {
+            patchState(store, {batches});
+            done();
+          },
+          error: () => {
+            failed += 1;
+            done();
+          },
         });
-        api.getPrescriptions().subscribe((prescriptions) => {
-          patchState(store, {prescriptions});
+        api.getPrescriptions().subscribe({
+          next: (prescriptions) => {
+            patchState(store, {prescriptions});
+            done();
+          },
+          error: () => {
+            failed += 1;
+            done();
+          },
         });
-        api.getSales().subscribe((sales) => {
-          patchState(store, {sales});
+        api.getSales().subscribe({
+          next: (sales) => {
+            patchState(store, {sales});
+            done();
+          },
+          error: () => {
+            failed += 1;
+            done();
+          },
         });
-        api.getPurchaseOrders().subscribe((purchaseOrders) => {
-          patchState(store, {purchaseOrders});
+        api.getPurchaseOrders().subscribe({
+          next: (purchaseOrders) => {
+            patchState(store, {purchaseOrders});
+            done();
+          },
+          error: () => {
+            failed += 1;
+            done();
+          },
         });
-        api.getTransfers().subscribe((transfers) => {
-          patchState(store, {transfers});
+        api.getTransfers().subscribe({
+          next: (transfers) => {
+            patchState(store, {transfers});
+            done();
+          },
+          error: () => {
+            failed += 1;
+            done();
+          },
         });
-        api.getReturns().subscribe((returns) => {
-          patchState(store, {returns});
+        api.getReturns().subscribe({
+          next: (returns) => {
+            patchState(store, {returns});
+            done();
+          },
+          error: () => {
+            failed += 1;
+            done();
+          },
         });
-        api.getAuditLog().subscribe((auditLog) => {
-          patchState(store, {auditLog, isLoading: false});
+        api.getAuditLog().subscribe({
+          next: (auditLog) => {
+            patchState(store, {auditLog});
+            done();
+          },
+          error: () => {
+            failed += 1;
+            done();
+          },
         });
         loadLookupGroups().subscribe();
         api.getPharmacySettings().subscribe({
@@ -1678,43 +1830,55 @@ export const PharmacyStore = signalStore(
           return;
         }
 
+        const actor = auditActor();
         api
           .completeSale(
             customer,
             payment,
             store.cart(),
             store.discount(),
-            store.roleConfig().name,
-            store.roleConfig().label,
+            actor.user,
+            actor.role,
+            resolveSellingBranch(),
           )
-          .subscribe((sale) => {
-            if (sale) {
-              patchState(store, {
-                sales: [sale, ...store.sales()],
-                cart: [],
-                discount: 0,
-  isLoading: false,
-                lastReceipt: sale,
-              });
-              // Refresh batches to keep stock accurate
-              api.getBatches().subscribe((batches) => {
-                patchState(store, {batches});
-              });
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
-              });
-              showToast(
-                'Sale completed successfully',
-                `${sale.id} · ৳ ${sale.total.toFixed(2)} via ${payment}`,
-                'success',
-              );
-            } else {
+          .subscribe({
+            next: (sale) => {
+              if (sale) {
+                patchState(store, {
+                  sales: [sale, ...store.sales()],
+                  cart: [],
+                  discount: 0,
+                  isLoading: false,
+                  lastReceipt: sale,
+                });
+                api.getBatches().subscribe({
+                  next: (batches) => patchState(store, {batches}),
+                  error: () => undefined,
+                });
+                api.getAuditLog().subscribe({
+                  next: (auditLog) => patchState(store, {auditLog}),
+                  error: () => undefined,
+                });
+                showToast(
+                  'Sale completed successfully',
+                  `${sale.id} · ৳ ${sale.total.toFixed(2)} via ${payment}`,
+                  'success',
+                );
+              } else {
+                showToast(
+                  'Checkout error',
+                  'Unable to process sale on server.',
+                  'error',
+                );
+              }
+            },
+            error: (err: Error) => {
               showToast(
                 'Checkout error',
-                'Unable to process sale on server.',
+                err?.message || 'Unable to process sale on server.',
                 'error',
               );
-            }
+            },
           });
       },
 
@@ -1837,34 +2001,34 @@ export const PharmacyStore = signalStore(
       addPrescription(rx: Partial<PrescriptionItem>) {
         if (!canPerform('prescription')) return;
 
-        // Optimistically add prescription to store to support offline usage and unit tests
-        // Cast to PrescriptionItem assuming caller provides complete fields needed for downstream logic.
-        patchState(store, {
-          prescriptions: [(rx as PrescriptionItem), ...store.prescriptions()],
-        });
-
-        api
-          .createPrescription(
-            rx,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((created) => {
+        const actor = auditActor();
+        api.createPrescription(rx, actor.user, actor.role).subscribe({
+          next: (created) => {
             if (created) {
-              // Replace optimistic entry with server-provided record if they differ (by ID).
               patchState(store, {
-                prescriptions: store.prescriptions().map((p) => (p.id === created.id ? created : p)),
+                prescriptions: [created, ...store.prescriptions()],
               });
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
+              api.getAuditLog().subscribe({
+                next: (auditLog) => patchState(store, {auditLog}),
+                error: () => undefined,
               });
               showToast(
                 'Prescription registered',
                 `${created.id} queued for clinical review.`,
                 'info',
               );
+            } else {
+              showToast('Registration failed', 'Server returned no prescription.', 'error');
             }
-          });
+          },
+          error: (err: Error) => {
+            showToast(
+              'Registration failed',
+              err?.message || 'Unable to register prescription.',
+              'error',
+            );
+          },
+        });
       },
 
       reviewPrescription(
@@ -1875,9 +2039,9 @@ export const PharmacyStore = signalStore(
       ) {
         if (!canPerform('prescription')) return;
 
-        // Immediate optimistic UI update
+        const previous = store.prescriptions();
         patchState(store, {
-          prescriptions: store.prescriptions().map((p) =>
+          prescriptions: previous.map((p) =>
             p.id === id
               ? {
                   ...p,
@@ -1889,42 +2053,51 @@ export const PharmacyStore = signalStore(
           ),
         });
 
+        const actor = auditActor();
         api
-          .reviewPrescription(
-            id,
-            checks,
-            notes,
-            outcome,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((updated) => {
-            if (updated) {
-              patchState(store, {
-                prescriptions: store
-                  .prescriptions()
-                  .map((p) => (p.id === id ? updated : p)),
-              });
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
-              });
+          .reviewPrescription(id, checks, notes, outcome, actor.user, actor.role)
+          .subscribe({
+            next: (updated) => {
+              if (updated) {
+                patchState(store, {
+                  prescriptions: store
+                    .prescriptions()
+                    .map((p) => (p.id === id ? updated : p)),
+                });
+                api.getAuditLog().subscribe({
+                  next: (auditLog) => patchState(store, {auditLog}),
+                  error: () => undefined,
+                });
+                showToast(
+                  'Review saved',
+                  `${updated.id} status is now ${updated.status}.`,
+                  'success',
+                );
+              } else {
+                patchState(store, {prescriptions: previous});
+                showToast('Review failed', 'Server returned no prescription.', 'error');
+              }
+            },
+            error: (err: Error) => {
+              patchState(store, {prescriptions: previous});
               showToast(
-                'Review saved',
-                `${updated.id} status is now ${updated.status}.`,
-                'success',
+                'Review failed',
+                err?.message || 'Unable to save prescription review.',
+                'error',
               );
-            }
+            },
           });
       },
 
       dispensePrescription(id: string) {
         if (!canPerform('prescription')) return;
 
+        const actor = auditActor();
         api
           .dispensePrescription(
             id,
-            store.roleConfig().name,
-            store.roleConfig().label,
+            actor.user,
+            actor.role,
           )
           .subscribe((updated) => {
             if (updated) {
@@ -2043,30 +2216,14 @@ export const PharmacyStore = signalStore(
           return false;
         }
 
-        // Deduct allocated batch quantities
-        const updatedBatches = [...store.batches()];
+        const previousBatches = store.batches();
+        const previousPrescriptions = store.prescriptions();
+        const actor = auditActor();
         const deductions: Record<number, number> = {};
-
         for (const line of plan.lines) {
           for (const alloc of line.allocatedBatches) {
             deductions[alloc.batchId] =
               (deductions[alloc.batchId] || 0) + alloc.allocatedQty;
-          }
-        }
-
-        for (let i = 0; i < updatedBatches.length; i++) {
-          const b = updatedBatches[i];
-          if (deductions[b.id]) {
-            const newStock = Math.max(0, b.stock - deductions[b.id]);
-            updatedBatches[i] = {...b, stock: newStock};
-            api
-              .updateBatch(
-                b.id,
-                {stock: newStock},
-                store.roleConfig().name,
-                store.roleConfig().label,
-              )
-              .subscribe();
           }
         }
 
@@ -2078,61 +2235,138 @@ export const PharmacyStore = signalStore(
           ),
         ).join(', ');
 
-        const updatedRx: PrescriptionItem = {
+        const checks = {
+          identity: true,
+          legibility: true,
+          allergy: true,
+          appropriateness: true,
+        };
+        const notes = rx.notes
+          ? `${rx.notes} | FEFO Dispensed: ${plan.totalUnitsAllocated} units allocated from lots: ${distinctLots}`
+          : `FEFO Dispensed: ${plan.totalUnitsAllocated} units allocated from lots: ${distinctLots}`;
+
+        const optimisticBatches = previousBatches.map((b) =>
+          deductions[b.id]
+            ? {...b, stock: Math.max(0, b.stock - deductions[b.id])}
+            : b,
+        );
+        const optimisticRx: PrescriptionItem = {
           ...rx,
           status: 'Dispensed',
-          checks: {
-            identity: true,
-            legibility: true,
-            allergy: true,
-            appropriateness: true,
-          },
-          notes: rx.notes
-            ? `${rx.notes} | FEFO Dispensed: ${plan.totalUnitsAllocated} units allocated from lots: ${distinctLots}`
-            : `FEFO Dispensed: ${plan.totalUnitsAllocated} units allocated from lots: ${distinctLots}`,
+          checks: {...checks},
+          notes,
         };
-
         patchState(store, {
-          batches: updatedBatches,
-          prescriptions: store
-            .prescriptions()
-            .map((p) => (p.id === id ? updatedRx : p)),
+          batches: optimisticBatches,
+          prescriptions: previousPrescriptions.map((p) =>
+            p.id === id ? optimisticRx : p,
+          ),
         });
 
-        // Ensure review checks are certified before dispensing
-        api
-          .reviewPrescription(
-            id,
-            {
-              identity: true,
-              legibility: true,
-              allergy: true,
-              appropriateness: true,
-            },
-            updatedRx.notes,
-            'Reviewed',
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe(() => {
-            api
-              .dispensePrescription(
-                id,
-                store.roleConfig().name,
-                store.roleConfig().label,
-              )
-              .subscribe(() => {
-                api.getAuditLog().subscribe((auditLog) => {
-                  patchState(store, {auditLog});
-                });
+        const batchIds = Object.keys(deductions).map((k) => Number(k));
+        const rollback = () => {
+          patchState(store, {
+            batches: previousBatches,
+            prescriptions: previousPrescriptions,
+          });
+        };
+
+        const runBatchUpdates = () =>
+          new Promise<void>((resolve, reject) => {
+            if (batchIds.length === 0) {
+              resolve();
+              return;
+            }
+            let pending = batchIds.length;
+            let failed = false;
+            const finish = () => {
+              if (pending > 0) return;
+              if (failed) reject(new Error('Batch update failed'));
+              else resolve();
+            };
+            for (const batchId of batchIds) {
+              const current = previousBatches.find((b) => b.id === batchId);
+              if (!current) {
+                failed = true;
+                pending -= 1;
+                finish();
+                continue;
+              }
+              const newStock = Math.max(0, current.stock - deductions[batchId]);
+              api.updateBatch(batchId, {stock: newStock}, actor.user, actor.role).subscribe({
+                next: (updated) => {
+                  if (updated) {
+                    patchState(store, {
+                      batches: store
+                        .batches()
+                        .map((b) => (b.id === batchId ? updated : b)),
+                    });
+                  } else {
+                    failed = true;
+                  }
+                  pending -= 1;
+                  finish();
+                },
+                error: () => {
+                  failed = true;
+                  pending -= 1;
+                  finish();
+                },
               });
+            }
           });
 
-        showToast(
-          'Prescription Fulfilled via FEFO',
-          `${id} successfully dispensed: ${plan.totalUnitsAllocated} units automatically allocated from lots (${distinctLots}).`,
-          'success',
-        );
+        runBatchUpdates()
+          .then(
+            () =>
+              new Promise<void>((resolve, reject) => {
+                api
+                  .reviewPrescription(id, checks, notes, 'Reviewed', actor.user, actor.role)
+                  .subscribe({
+                    next: (updated) => {
+                      if (!updated) {
+                        reject(new Error('Review failed'));
+                        return;
+                      }
+                      api.dispensePrescription(id, actor.user, actor.role).subscribe({
+                        next: (dispensed) => {
+                          if (!dispensed) {
+                            reject(new Error('Dispense failed'));
+                            return;
+                          }
+                          patchState(store, {
+                            prescriptions: store
+                              .prescriptions()
+                              .map((p) => (p.id === id ? dispensed : p)),
+                          });
+                          api.getAuditLog().subscribe({
+                            next: (auditLog) => patchState(store, {auditLog}),
+                            error: () => undefined,
+                          });
+                          resolve();
+                        },
+                        error: (err: Error) => reject(err),
+                      });
+                    },
+                    error: (err: Error) => reject(err),
+                  });
+              }),
+          )
+          .then(() => {
+            showToast(
+              'Prescription Fulfilled via FEFO',
+              `${id} successfully dispensed: ${plan.totalUnitsAllocated} units automatically allocated from lots (${distinctLots}).`,
+              'success',
+            );
+          })
+          .catch((err: Error) => {
+            rollback();
+            showToast(
+              'FEFO dispense failed',
+              err?.message || 'Could not complete prescription fulfillment.',
+              'error',
+            );
+          });
 
         return true;
       },
@@ -2141,19 +2375,16 @@ export const PharmacyStore = signalStore(
       createPurchaseOrder(po: Partial<PurchaseOrderRecord>) {
         if (!canPerform('reorder') && !canPerform('purchase')) return;
 
-        api
-          .createPurchaseOrder(
-            po,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((created) => {
+        const actor = auditActor();
+        api.createPurchaseOrder(po, actor.user, actor.role).subscribe({
+          next: (created) => {
             if (created) {
               patchState(store, {
                 purchaseOrders: [created, ...store.purchaseOrders()],
               });
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
+              api.getAuditLog().subscribe({
+                next: (auditLog) => patchState(store, {auditLog}),
+                error: () => undefined,
               });
               showToast(
                 'Purchase order created',
@@ -2161,35 +2392,52 @@ export const PharmacyStore = signalStore(
                 'success',
               );
             }
-          });
+          },
+          error: (err: Error) => {
+            showToast(
+              'Purchase order failed',
+              err?.message || 'Unable to create purchase order.',
+              'error',
+            );
+          },
+        });
       },
 
       receivePurchaseOrder(id: string) {
         if (!canPerform('purchase')) return;
 
-        api
-          .receivePurchaseOrder(
-            id,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((updated) => {
+        const actor = auditActor();
+        api.receivePurchaseOrder(id, actor.user, actor.role).subscribe({
+          next: (updated) => {
             if (updated) {
               patchState(store, {
                 purchaseOrders: store
                   .purchaseOrders()
                   .map((p) => (p.id === id ? updated : p)),
               });
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
+              api.getBatches().subscribe({
+                next: (batches) => patchState(store, {batches}),
+                error: () => undefined,
+              });
+              api.getAuditLog().subscribe({
+                next: (auditLog) => patchState(store, {auditLog}),
+                error: () => undefined,
               });
               showToast(
                 'PO marked received',
-                `${updated.id} goods received at destination.`,
+                `${updated.id} goods received into inventory.`,
                 'success',
               );
             }
-          });
+          },
+          error: (err: Error) => {
+            showToast(
+              'Receive failed',
+              err?.message || 'Unable to receive purchase order.',
+              'error',
+            );
+          },
+        });
       },
 
       createTransfer(transferData: {
@@ -2202,22 +2450,20 @@ export const PharmacyStore = signalStore(
       }) {
         if (!canPerform('branch')) return;
 
-        api
-          .createTransfer(
-            transferData,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((created) => {
+        const actor = auditActor();
+        api.createTransfer(transferData, actor.user, actor.role).subscribe({
+          next: (created) => {
             if (created) {
               patchState(store, {
                 transfers: [created, ...store.transfers()],
               });
-              api.getBatches().subscribe((batches) => {
-                patchState(store, {batches});
+              api.getBatches().subscribe({
+                next: (batches) => patchState(store, {batches}),
+                error: () => undefined,
               });
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
+              api.getAuditLog().subscribe({
+                next: (auditLog) => patchState(store, {auditLog}),
+                error: () => undefined,
               });
               showToast(
                 'Transfer dispatched',
@@ -2225,30 +2471,36 @@ export const PharmacyStore = signalStore(
                 'success',
               );
             }
-          });
+          },
+          error: (err: Error) => {
+            showToast(
+              'Transfer failed',
+              err?.message || 'Unable to create stock transfer.',
+              'error',
+            );
+          },
+        });
       },
 
       receiveTransfer(id: string) {
         if (!canPerform('branch')) return;
 
-        api
-          .receiveTransfer(
-            id,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((updated) => {
+        const actor = auditActor();
+        api.receiveTransfer(id, actor.user, actor.role).subscribe({
+          next: (updated) => {
             if (updated) {
               patchState(store, {
                 transfers: store
                   .transfers()
                   .map((t) => (t.id === id ? updated : t)),
               });
-              api.getBatches().subscribe((batches) => {
-                patchState(store, {batches});
+              api.getBatches().subscribe({
+                next: (batches) => patchState(store, {batches}),
+                error: () => undefined,
               });
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
+              api.getAuditLog().subscribe({
+                next: (auditLog) => patchState(store, {auditLog}),
+                error: () => undefined,
               });
               showToast(
                 'Transfer received',
@@ -2256,23 +2508,28 @@ export const PharmacyStore = signalStore(
                 'success',
               );
             }
-          });
+          },
+          error: (err: Error) => {
+            showToast(
+              'Receive failed',
+              err?.message || 'Unable to receive stock transfer.',
+              'error',
+            );
+          },
+        });
       },
 
       createReturn(returnData: Partial<ReturnItemRecord>) {
         if (!canPerform('return')) return;
 
-        api
-          .createReturn(
-            returnData,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((created) => {
+        const actor = auditActor();
+        api.createReturn(returnData, actor.user, actor.role).subscribe({
+          next: (created) => {
             if (created) {
               patchState(store, {returns: [created, ...store.returns()]});
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
+              api.getAuditLog().subscribe({
+                next: (auditLog) => patchState(store, {auditLog}),
+                error: () => undefined,
               });
               showToast(
                 'Return recorded',
@@ -2280,32 +2537,44 @@ export const PharmacyStore = signalStore(
                 'info',
               );
             }
-          });
+          },
+          error: (err: Error) => {
+            showToast(
+              'Return failed',
+              err?.message || 'Unable to create return.',
+              'error',
+            );
+          },
+        });
       },
 
       updateReturnStatus(id: string, status: 'Refunded' | 'Rejected') {
         if (!canPerform('return')) return;
 
-        api
-          .updateReturnStatus(
-            id,
-            status,
-            store.roleConfig().name,
-            store.roleConfig().label,
-          )
-          .subscribe((updated) => {
+        const actor = auditActor();
+        api.updateReturnStatus(id, status, actor.user, actor.role).subscribe({
+          next: (updated) => {
             if (updated) {
               patchState(store, {
                 returns: store
                   .returns()
                   .map((r) => (r.id === id ? updated : r)),
               });
-              api.getAuditLog().subscribe((auditLog) => {
-                patchState(store, {auditLog});
+              api.getAuditLog().subscribe({
+                next: (auditLog) => patchState(store, {auditLog}),
+                error: () => undefined,
               });
               showToast('Return updated', `${updated.id} set to ${status}.`);
             }
-          });
+          },
+          error: (err: Error) => {
+            showToast(
+              'Return update failed',
+              err?.message || 'Unable to update return status.',
+              'error',
+            );
+          },
+        });
       },
 
       sendCopilotMessage(prompt: string) {

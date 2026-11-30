@@ -32,7 +32,7 @@ describe('PharmacyStore NgRx SignalStore', () => {
       barcode: '8901002',
       batch: 'AZ2603',
       branch: 'Dhanmondi',
-      expiry: '2026-11-15',
+      expiry: '2027-01-15',
       stock: 10,
       reorder: 20,
       price: 28.0,
@@ -132,10 +132,7 @@ describe('PharmacyStore NgRx SignalStore', () => {
       ],
     });
     store.setBatches(mockBatches);
-    // Add mock prescriptions
-    for (const rx of mockPrescriptions) {
-      store.addPrescription(rx);
-    }
+    store.setPrescriptions(mockPrescriptions);
   });
 
   it('should deny page access after clearing session', () => {
@@ -152,7 +149,7 @@ describe('PharmacyStore NgRx SignalStore', () => {
     expect(lowStock.some((b) => b.sku === 'MED-003')).toBe(true);
   });
 
-  it('should compute near-expiry batches within 180 days', () => {
+  it('should compute near-expiry batches within 90 days', () => {
     const nearExpiry = store.nearExpiryBatches();
     expect(nearExpiry.length).toBe(1);
     expect(nearExpiry[0].sku).toBe('MED-002');

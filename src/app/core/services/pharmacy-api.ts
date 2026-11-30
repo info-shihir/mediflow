@@ -45,7 +45,12 @@ export class PharmacyApi {
       map((res) => res?.data ?? []),
       catchError((err) => {
         console.error(`Error searching ${path}:`, err);
-        return of([]);
+        const message =
+          err?.error?.message ||
+          err?.message ||
+          (err?.status ? `HTTP ${err.status}` : null) ||
+          `Request failed: search ${path}`;
+        return throwError(() => new Error(message));
       }),
     );
   }
@@ -159,10 +164,12 @@ export class PharmacyApi {
     discount: number,
     user: string,
     role: string,
+    branch?: string,
   ): Observable<SaleRecord | null> {
     return this.postData<SaleRecord>('/pos/sale', {
       customer,
       payment,
+      branch: branch || undefined,
       items: items.map((i) => ({
         name: i.name,
         sku: i.sku,
@@ -741,7 +748,10 @@ export class PharmacyApi {
 
   ensureCsrf(): Observable<void> {
     return this.http
-      .get(`${this.baseUrl}/auth/csrf`, {responseType: 'text'})
+      .get(`${this.baseUrl}/auth/csrf`, {
+        responseType: 'text',
+        withCredentials: true,
+      })
       .pipe(
         map(() => undefined),
         catchError(() => of(undefined)),
@@ -769,10 +779,13 @@ export class PharmacyApi {
               permissions: string[] | Set<string>;
               token?: string | null;
             }>
-        >(`${this.baseUrl}/me`),
+        >(`${this.baseUrl}/me`, {withCredentials: true}),
       ),
       map((res) => {
         const data = this.unwrapOne(res);
+        if (!data?.username) {
+          throw new Error('Session restore returned no user');
+        }
         const roles = Array.isArray(data.roles)
           ? data.roles
           : Array.from((data.roles as Set<string>) ?? []);
@@ -790,10 +803,12 @@ export class PharmacyApi {
   }
 
   logout(): Observable<void> {
-    return this.http.post<unknown>(`${this.baseUrl}/auth/logout`, {}).pipe(
-      map(() => undefined),
-      catchError(() => of(undefined)),
-    );
+    return this.http
+      .post<unknown>(`${this.baseUrl}/auth/logout`, {}, {withCredentials: true})
+      .pipe(
+        map(() => undefined),
+        catchError(() => of(undefined)),
+      );
   }
 
   getProfile(): Observable<LiveProfile> {

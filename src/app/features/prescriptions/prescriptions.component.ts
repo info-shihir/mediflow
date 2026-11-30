@@ -46,10 +46,10 @@ export class Prescriptions {
 
     return this.store.prescriptions().filter((p) => {
       const matchQ =
-        p.id.toLowerCase().includes(q) ||
-        p.patient.toLowerCase().includes(q) ||
-        p.doctor.toLowerCase().includes(q) ||
-        p.medicines.toLowerCase().includes(q);
+        (p.id || '').toLowerCase().includes(q) ||
+        (p.patient || '').toLowerCase().includes(q) ||
+        (p.doctor || '').toLowerCase().includes(q) ||
+        (p.medicines || '').toLowerCase().includes(q);
       const matchStatus = status === 'all' || p.status === status;
       return matchQ && matchStatus;
     });

@@ -78,9 +78,12 @@ export class PharmacyOperationsDashboard {
     return this.filteredPendingRx().filter((p) => p.status === 'On hold').length;
   });
 
-  // Near expiries (<= 180 days relative to today or 2026-10-14)
+  // Near expiries (<= 180 days relative to today)
   readonly filteredNearExpiries = computed(() => {
-    const today = new Date('2026-10-14').getTime();
+    if (!this.store.settings().expiryAlerts) {
+      return [];
+    }
+    const today = Date.now();
     return this.filteredBatches()
       .filter((b) => {
         const exp = new Date(b.expiry).getTime();
@@ -159,23 +162,18 @@ export class PharmacyOperationsDashboard {
 
   refreshOperations() {
     this.store.loadInitialData();
-    this.store.showToast('Operations synced', 'All metrics refreshed from server.');
   }
 
   getDaysUntilExpiry(expiryDate: string): number {
-    const today = new Date('2026-10-14').getTime();
+    const today = Date.now();
     const exp = new Date(expiryDate).getTime();
-    return Math.max(0, Math.ceil((exp - today) / (1000 * 60 * 60 * 24)));
+    return Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
   }
 
   quickRestock(batch: BatchItem, amount: number) {
     const newStock = batch.stock + amount;
+    // updateBatch already toasts success/failure
     this.store.updateBatch(batch.id, {stock: newStock}).subscribe();
-    this.store.showToast(
-      'Emergency restock recorded',
-      `Added ${amount} units to ${batch.medicine} (Lot ${batch.batch}). New stock: ${newStock}.`,
-      'success',
-    );
   }
 
   openRestockModal(batch: BatchItem) {
@@ -235,19 +233,18 @@ export class PharmacyOperationsDashboard {
 
   applyClearanceDiscount(batch: BatchItem) {
     const discountedPrice = Math.round(batch.price * 0.8 * 100) / 100;
+    // updateBatch already toasts success/failure
     this.store.updateBatch(batch.id, {price: discountedPrice}).subscribe();
-    this.store.showToast(
-      'FEFO Clearance Discount Applied',
-      `${batch.medicine} lot ${batch.batch} discounted from ৳${batch.price.toFixed(2)} to ৳${discountedPrice.toFixed(2)}.`,
-      'success',
-    );
   }
 
   stageSupplierReturn(batch: BatchItem) {
-    this.store.showToast(
-      'Supplier Return Staged',
-      `Batch ${batch.batch} (${batch.stock} units) submitted to returns approval queue.`,
-      'info',
-    );
+    this.store.createReturn({
+      sale: 'Direct',
+      customer: batch.supplier,
+      item: `${batch.medicine} (${batch.batch})`,
+      amount: Math.round(batch.stock * batch.cost * 100) / 100,
+      reason: 'Near-expiry / supplier return',
+      notes: `Branch ${batch.branch}; ${batch.stock} units from lot ${batch.batch}`,
+    });
   }
 }

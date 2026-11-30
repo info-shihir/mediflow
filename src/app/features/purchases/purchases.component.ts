@@ -7,47 +7,51 @@ import {
 import {RouterLink} from '@angular/router';
 import {PharmacyStore} from '../../core/state/pharmacy-store';
 import {MatIconModule} from '@angular/material/icon';
+import {forkJoin, of} from 'rxjs';
+import {catchError, map} from 'rxjs/operators';
+
+interface OcrLine {
+  medicine: string;
+  sku: string;
+  batch: string;
+  qty: number;
+  expiry: string;
+}
 
 @Component({
-
   selector: 'app-purchases',
   imports: [RouterLink, MatIconModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './purchases.component.html',
-
   styleUrls: ['./purchases.component.scss'],
 })
 export class Purchases {
   readonly store = inject(PharmacyStore);
 
-  readonly selectedFileName = signal<string>('No file selected (Built-in sample ready)');
-  readonly ocrExtracted = signal<boolean>(false);
-
-  readonly ocrLines = signal<
-    {medicine: string; sku: string; batch: string; qty: number; expiry: string}[]
-  >([
+  readonly selectedFileName = signal('No file selected');
+  readonly ocrExtracted = signal(false);
+  readonly ocrLines = signal<OcrLine[]>([
     {
-      medicine: 'Napa 500mg',
+      medicine: 'Napa Extra',
       sku: 'MED-001',
-      batch: 'NP2610',
+      batch: 'INV-OCR-01',
       qty: 100,
-      expiry: '2028-10-31',
+      expiry: '2028-06-01',
     },
     {
-      medicine: 'Vitamin C 500mg',
-      sku: 'MED-004',
-      batch: 'VC2610',
+      medicine: 'Seclo 20',
+      sku: 'MED-014',
+      batch: 'INV-OCR-02',
       qty: 60,
-      expiry: '2028-09-30',
+      expiry: '2027-12-15',
     },
   ]);
 
   onFileSelected(event: Event) {
     const input = event.target as HTMLInputElement;
-    if (input.files && input.files.length > 0) {
-      this.selectedFileName.set(input.files[0].name);
-      this.store.showToast('Document Attached', input.files[0].name);
-    }
+    const file = input.files?.[0];
+    this.selectedFileName.set(file?.name || 'No file selected');
+    this.ocrExtracted.set(false);
   }
 
   simulateExtraction() {
@@ -60,8 +64,7 @@ export class Purchases {
   }
 
   stageStockReceipt(supplier: string, invoice: string, branch: string) {
-    let addedCount = 0;
-    for (const line of this.ocrLines()) {
+    const ops = this.ocrLines().map((line) => {
       const existing = this.store
         .batches()
         .find(
@@ -72,39 +75,62 @@ export class Purchases {
         );
 
       if (existing) {
-        this.store
+        return this.store
           .updateBatch(existing.id, {
             stock: existing.stock + line.qty,
           })
-          .subscribe();
-      } else {
-        const base = this.store.batches().find((b) => b.medicine === line.medicine);
-        this.store
-          .addBatch({
-            medicine: line.medicine,
-            generic: base?.generic || '',
-            sku: line.sku,
-            barcode: base?.barcode || '8901099',
-            batch: line.batch,
-            branch,
-            expiry: line.expiry,
-            stock: line.qty,
-            reorder: base?.reorder || 25,
-            price: base?.price || 5,
-            cost: base?.cost || 3,
-            category: base?.category || 'General',
-            supplier: supplier || 'MedSupply Ltd.',
-            emoji: base?.emoji || '💊',
-          })
-          .subscribe();
+          .pipe(
+            map((updated) => !!updated),
+            catchError(() => of(false)),
+          );
       }
-      addedCount++;
+
+      const base = this.store.batches().find((b) => b.medicine === line.medicine);
+      return this.store
+        .addBatch({
+          medicine: line.medicine,
+          generic: base?.generic || '',
+          sku: line.sku,
+          barcode: base?.barcode || '8901099',
+          batch: line.batch,
+          branch,
+          expiry: line.expiry,
+          stock: line.qty,
+          reorder: base?.reorder || 25,
+          price: base?.price || 5,
+          cost: base?.cost || 3,
+          category: base?.category || 'General',
+          supplier: supplier || 'MedSupply Ltd.',
+          emoji: base?.emoji || '💊',
+        })
+        .pipe(
+          map((created) => !!created),
+          catchError(() => of(false)),
+        );
+    });
+
+    if (ops.length === 0) {
+      this.store.showToast('Nothing to stage', 'No OCR lines available.', 'warn');
+      return;
     }
 
-    this.store.showToast(
-      'Stock Receipt Staged',
-      `Staged ${addedCount} batch line items into ${branch} branch inventory from invoice ${invoice}.`,
-      'success',
-    );
+    forkJoin(ops).subscribe((results) => {
+      const addedCount = results.filter(Boolean).length;
+      const failed = results.length - addedCount;
+      if (addedCount > 0) {
+        this.store.showToast(
+          'Stock Receipt Staged',
+          `Staged ${addedCount} batch line items into ${branch} from invoice ${invoice}.`,
+          'success',
+        );
+      }
+      if (failed > 0) {
+        this.store.showToast(
+          'Partial staging',
+          `${failed} line(s) could not be saved.`,
+          'warn',
+        );
+      }
+    });
   }
 }

@@ -91,7 +91,7 @@ export class Dashboard {
   });
 
   readonly todaySalesAmount = computed(() => {
-    return '95.00';
+    return this.store.todayRevenue().toFixed(2);
   });
 
   incrementQty(row: SalesRow) {
