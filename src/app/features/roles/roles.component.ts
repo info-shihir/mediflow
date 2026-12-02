@@ -34,6 +34,7 @@ interface AreaState extends AreaDef {
 
 const AREAS: AreaDef[] = [
   {key: 'pos', label: 'Point of sale', icon: 'point_of_sale', resources: ['sale']},
+  {key: 'customers', label: 'Customers', icon: 'group', resources: ['customer']},
   {key: 'prescriptions', label: 'Prescriptions', icon: 'medication', resources: ['prescription']},
   {key: 'inventory', label: 'Inventory', icon: 'inventory_2', resources: ['batch']},
   {key: 'purchases', label: 'Purchases', icon: 'shopping_cart', resources: ['purchase']},

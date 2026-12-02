@@ -53,11 +53,45 @@ export interface SaleRecord {
   id: string;
   date: string;
   customer: string;
+  customerId?: number | null;
   payment: string;
   items: CartItem[];
   subtotal: number;
   discount: number;
   total: number;
+}
+
+/** One open POS checkout tab (customer + cart + soft-hold token). */
+export interface PosSession {
+  id: string;
+  label: string;
+  customerId: number | null;
+  customerName: string;
+  payment: string;
+  cart: CartItem[];
+  discount: number;
+  holdSyncedAt?: string;
+}
+
+export interface CustomerRecord {
+  id: number;
+  customerCode: string;
+  fullName: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  status: string;
+  notes?: string;
+}
+
+export interface CustomerSaveRequest {
+  id?: number;
+  fullName: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  status: string;
+  notes?: string;
 }
 
 export interface PurchaseOrderRecord {

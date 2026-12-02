@@ -32,10 +32,16 @@
 
       <!-- Right: Active Branch Pill + Language Pill + Notifications -->
       <div class="flex items-center gap-2.5 md:gap-3 shrink-0">
-        <!-- Active Branch / Store Location Indicator -->
-        <div class="hidden sm:flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-full px-3 py-1.5 shadow-2xs text-xs font-semibold text-slate-700">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>Downtown Flagship</span>
+        <!-- Active branch from the signed-in profile. Unassigned accounts see every outlet. -->
+        <div
+          class="hidden sm:flex items-center gap-1.5 bg-white border border-slate-200/80 rounded-full px-3 py-1.5 shadow-2xs text-xs font-semibold text-slate-700 max-w-[220px]"
+          [title]="branchAssigned() ? 'Assigned branch: ' + branchLabel() : 'No branch assigned — inventory covers every outlet'"
+        >
+          <span
+            class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+            [class.animate-pulse]="branchAssigned()"
+          ></span>
+          <span class="truncate">{{ branchLabel() }}</span>
         </div>
 
         <!-- Language Switcher Pill -->

@@ -25,6 +25,9 @@ import {
   LookupValueSaveRequest,
   BranchRecord,
   BranchSaveRequest,
+  CustomerRecord,
+  CustomerSaveRequest,
+  CartAllocation,
 } from '../models/pharmacy.models';
 
 interface ApiResponse<T> {
@@ -165,9 +168,13 @@ export class PharmacyApi {
     user: string,
     role: string,
     branch?: string,
+    customerId?: number | null,
+    holdToken?: string | null,
   ): Observable<SaleRecord | null> {
     return this.postData<SaleRecord>('/pos/sale', {
       customer,
+      customerId: customerId ?? undefined,
+      holdToken: holdToken || undefined,
       payment,
       branch: branch || undefined,
       items: items.map((i) => ({
@@ -180,6 +187,122 @@ export class PharmacyApi {
       user,
       role,
     });
+  }
+
+  upsertPosHolds(
+    holdToken: string,
+    lines: CartAllocation[],
+    customerId?: number | null,
+  ): Observable<{holdToken: string; lineCount: number} | null> {
+    const merged = new Map<number, {batchId: number; qty: number; branch: string}>();
+    for (const line of lines) {
+      const prev = merged.get(line.batchId);
+      if (prev) {
+        prev.qty += line.qty;
+      } else {
+        merged.set(line.batchId, {
+          batchId: line.batchId,
+          qty: line.qty,
+          branch: line.branch,
+        });
+      }
+    }
+    return this.http
+      .put<ApiResponse<{holdToken: string; lineCount: number}>>(`${this.baseUrl}/pos/hold`, {
+        holdToken,
+        customerId: customerId ?? undefined,
+        lines: Array.from(merged.values()),
+      })
+      .pipe(
+        map((res) => res?.data ?? null),
+        catchError((err) => {
+          console.error('Error syncing POS holds:', err);
+          return throwError(
+            () =>
+              new Error(
+                err?.error?.detail ||
+                  err?.error?.message ||
+                  err?.message ||
+                  'Could not sync stock holds',
+              ),
+          );
+        }),
+      );
+  }
+
+  clearPosHolds(holdToken: string): Observable<void> {
+    return this.http
+      .delete<ApiResponse<unknown>>(`${this.baseUrl}/pos/hold`, {
+        params: {holdToken},
+      })
+      .pipe(
+        map(() => undefined),
+        catchError(() => of(undefined)),
+      );
+  }
+
+  getCustomers(searchTerm = '', status = 'Active'): Observable<CustomerRecord[]> {
+    return this.searchList<CustomerRecord>('/customer/setup', {
+      searchTerm,
+      status: status || null,
+      enabled: true,
+      page: 0,
+      size: 200,
+    });
+  }
+
+  createCustomer(req: CustomerSaveRequest): Observable<CustomerRecord> {
+    return this.http.post<ApiResponse<CustomerRecord>>(`${this.baseUrl}/customer/setup`, req).pipe(
+      map((res) => {
+        if (!res?.data) throw new Error(res?.message || 'Could not create customer');
+        return res.data;
+      }),
+      catchError((err) => {
+        const detail =
+          err?.error?.detail ||
+          err?.error?.message ||
+          err?.error?.title ||
+          'Could not create customer';
+        return throwError(() => new Error(detail));
+      }),
+    );
+  }
+
+  updateCustomer(req: CustomerSaveRequest): Observable<CustomerRecord> {
+    return this.http.put<ApiResponse<CustomerRecord>>(`${this.baseUrl}/customer/setup`, req).pipe(
+      map((res) => {
+        if (!res?.data) throw new Error(res?.message || 'Could not update customer');
+        return res.data;
+      }),
+      catchError((err) => {
+        const detail =
+          err?.error?.detail ||
+          err?.error?.message ||
+          err?.error?.title ||
+          'Could not update customer';
+        return throwError(() => new Error(detail));
+      }),
+    );
+  }
+
+  deleteCustomer(id: number): Observable<void> {
+    return this.http
+      .delete<ApiResponse<unknown>>(`${this.baseUrl}/customer/setup`, {params: {id: String(id)}})
+      .pipe(
+        map((res) => {
+          if (res && res.success === false) {
+            throw new Error(res.message || 'Could not delete customer');
+          }
+        }),
+        catchError((err) => {
+          const detail =
+            err?.error?.detail ||
+            err?.error?.message ||
+            err?.error?.title ||
+            'Could not delete customer';
+          return throwError(() => new Error(detail));
+        }),
+      );
   }
 
   getPrescriptions(): Observable<PrescriptionItem[]> {

@@ -28,6 +28,22 @@ export const routes: Routes = [
     loadComponent: () => import('./features/pos/pos.component').then((m) => m.Pos),
   },
   {
+    path: 'sales-history',
+    canActivate: secured,
+    data: {page: 'sales-history'},
+    loadComponent: () =>
+      import('./features/sales-history/sales-history.component').then(
+        (m) => m.SalesHistory,
+      ),
+  },
+  {
+    path: 'customers',
+    canActivate: secured,
+    data: {page: 'customers'},
+    loadComponent: () =>
+      import('./features/customers/customers.component').then((m) => m.Customers),
+  },
+  {
     path: 'inventory',
     canActivate: secured,
     data: {page: 'inventory'},

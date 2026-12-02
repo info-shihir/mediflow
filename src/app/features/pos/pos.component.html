@@ -250,31 +250,116 @@
                   {{ store.cartCount() }} units
                 </span>
               </h2>
-              <p class="text-[11px] text-slate-400 font-mono">Invoice #SL-1087</p>
+              <p class="text-[11px] text-slate-400">
+                {{ store.activePosSession()?.label || 'Walk-in' }} · soft-held stock
+              </p>
             </div>
             <span class="text-[10px] uppercase font-bold tracking-wider text-teal-700 bg-teal-50 px-2 py-0.5 rounded">
               FEFO Managed
             </span>
           </div>
 
-          <!-- Customer & Payment selects -->
-          <div class="grid grid-cols-2 gap-2 text-xs">
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-1">Customer</label>
-              <select
-                #customerSelect
-                class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none"
+          <!-- Multi-customer session tabs -->
+          <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+            @for (session of store.posSessions(); track session.id) {
+              <button
+                type="button"
+                (click)="store.switchPosSession(session.id)"
+                class="group inline-flex items-center gap-1.5 max-w-[140px] px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors shrink-0"
+                [class.bg-[#0A2623]]="session.id === store.activePosSessionId()"
+                [class.text-white]="session.id === store.activePosSessionId()"
+                [class.border-slate-900]="session.id === store.activePosSessionId()"
+                [class.bg-slate-50]="session.id !== store.activePosSessionId()"
+                [class.text-slate-700]="session.id !== store.activePosSessionId()"
+                [class.border-slate-200]="session.id !== store.activePosSessionId()"
               >
-                <option value="Walk-in customer">Walk-in Customer</option>
-                <option value="Farhana Rahman">Farhana Rahman</option>
-                <option value="Imran Hossain">Imran Hossain</option>
-                <option value="Nusrat Jahan">Nusrat Jahan</option>
-              </select>
+                <span class="truncate">{{ session.label }}</span>
+                @if (session.cart.length) {
+                  <span
+                    class="font-mono text-[9px] px-1 rounded"
+                    [class.bg-white/20]="session.id === store.activePosSessionId()"
+                    [class.bg-slate-200]="session.id !== store.activePosSessionId()"
+                  >
+                    {{ session.cart.length }}
+                  </span>
+                }
+                @if (store.posSessions().length > 1) {
+                  <span
+                    role="button"
+                    tabindex="0"
+                    (click)="$event.stopPropagation(); store.closePosSession(session.id)"
+                    class="opacity-70 hover:opacity-100 text-[10px] leading-none px-0.5"
+                    title="Close tab"
+                  >✕</span>
+                }
+              </button>
+            }
+            <button
+              type="button"
+              (click)="store.openPosSession()"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-100 hover:bg-teal-100 shrink-0"
+              title="Open another customer checkout"
+            >
+              <mat-icon class="text-sm w-3.5 h-3.5">add</mat-icon>
+              New
+            </button>
+          </div>
+
+          <!-- Customer search + Payment -->
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="relative">
+              <label class="block text-[10px] font-bold text-slate-600 mb-1">Customer</label>
+              <button
+                type="button"
+                (click)="showCustomerMenu.set(!showCustomerMenu())"
+                class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-left text-slate-800 flex items-center justify-between gap-2"
+              >
+                <span class="truncate">{{ store.activePosSession()?.customerName || 'Walk-in customer' }}</span>
+                <mat-icon class="text-sm w-3.5 h-3.5 text-slate-400">expand_more</mat-icon>
+              </button>
+              @if (showCustomerMenu()) {
+                <div class="absolute z-20 mt-1 w-full min-w-[220px] bg-white border border-slate-200 rounded-xl shadow-lg p-2 space-y-1">
+                  <input
+                    type="search"
+                    [value]="customerQuery()"
+                    (input)="customerQuery.set($any($event.target).value)"
+                    placeholder="Search name or phone…"
+                    class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-teal-500"
+                  />
+                  <button
+                    type="button"
+                    (click)="selectWalkIn()"
+                    class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                  >
+                    Walk-in customer
+                  </button>
+                  @for (c of filteredCustomers(); track c.id) {
+                    <button
+                      type="button"
+                      (click)="selectCustomer(c)"
+                      class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 text-xs"
+                    >
+                      <div class="font-semibold text-slate-800">{{ c.fullName }}</div>
+                      <div class="text-[10px] text-slate-400 font-mono">{{ c.phone || c.customerCode }}</div>
+                    </button>
+                  }
+                  @if (store.checkPermission('customer:create')) {
+                    <button
+                      type="button"
+                      (click)="openQuickCreate()"
+                      class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-teal-50 text-xs font-bold text-teal-800 border-t border-slate-100 mt-1 pt-2"
+                    >
+                      + Quick create customer
+                    </button>
+                  }
+                </div>
+              }
             </div>
             <div>
               <label class="block text-[10px] font-bold text-slate-600 mb-1">Payment Method</label>
               <select
-                #paymentSelect
+                [value]="store.activePosSession()?.payment || 'Cash'"
+                (change)="onPaymentChange($any($event.target).value)"
                 class="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none"
               >
                 <option value="Cash">Cash</option>
@@ -283,6 +368,37 @@
               </select>
             </div>
           </div>
+
+          @if (showQuickCreate()) {
+            <div class="p-3 rounded-xl border border-teal-100 bg-teal-50/50 space-y-2">
+              <div class="text-[11px] font-bold text-teal-900">Quick create customer</div>
+              <input
+                type="text"
+                [value]="quickName()"
+                (input)="quickName.set($any($event.target).value)"
+                placeholder="Full name"
+                class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none"
+              />
+              <input
+                type="text"
+                [value]="quickPhone()"
+                (input)="quickPhone.set($any($event.target).value)"
+                placeholder="Phone (optional)"
+                class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none"
+              />
+              <div class="flex justify-end gap-2">
+                <button type="button" (click)="showQuickCreate.set(false)" class="px-2 py-1 text-[11px] font-semibold text-slate-600">Cancel</button>
+                <button
+                  type="button"
+                  [disabled]="creatingCustomer()"
+                  (click)="submitQuickCreate()"
+                  class="px-3 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-[11px] font-bold disabled:opacity-50"
+                >
+                  Save & assign
+                </button>
+              </div>
+            </div>
+          }
 
           <!-- Cart Line Items List -->
           <div class="divide-y divide-slate-100 max-h-56 overflow-y-auto pr-1">
@@ -381,7 +497,7 @@
               <button
                 type="button"
                 [disabled]="store.cart().length === 0"
-                (click)="store.completeCheckout(customerSelect.value, paymentSelect.value)"
+                (click)="completeSale()"
                 class="w-full py-3 bg-[#0A2623] hover:bg-slate-900 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer"
               >
                 <mat-icon class="text-base w-4 h-4">task_alt</mat-icon>

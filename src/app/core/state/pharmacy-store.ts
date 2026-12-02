@@ -18,6 +18,7 @@ import {
   AuditItemRecord,
   CartItem,
   CartAllocation,
+  PosSession,
   UserRole,
   RoleConfig,
   UserProfile,
@@ -110,6 +111,9 @@ export interface PharmacyState {
   liveProfile: LiveProfile | null;
   profileActivity: ProfileActivityItem[];
   discount: number;
+  /** Parallel POS checkout tabs (soft-held stock per session). */
+  posSessions: PosSession[];
+  activePosSessionId: string;
 }
 
 const ROLES_MAP: Record<UserRole, RoleConfig> = {
@@ -121,6 +125,8 @@ const ROLES_MAP: Record<UserRole, RoleConfig> = {
     pages: [
       'dashboard',
       'pos',
+      'sales-history',
+      'customers',
       'inventory',
       'prescriptions',
       'purchases',
@@ -155,6 +161,8 @@ const ROLES_MAP: Record<UserRole, RoleConfig> = {
     pages: [
       'dashboard',
       'pos',
+      'sales-history',
+      'customers',
       'inventory',
       'prescriptions',
       'copilot',
@@ -169,7 +177,7 @@ const ROLES_MAP: Record<UserRole, RoleConfig> = {
     label: 'Cashier',
     name: 'Rafi Hasan',
     initials: 'RH',
-    pages: ['dashboard', 'pos', 'returns', 'profile'],
+    pages: ['dashboard', 'pos', 'sales-history', 'customers', 'returns', 'profile'],
     actions: ['sale', 'return'],
   },
   Inventory: {
@@ -188,6 +196,8 @@ const ROLES_MAP: Record<UserRole, RoleConfig> = {
     pages: [
       'dashboard',
       'pos',
+      'sales-history',
+      'customers',
       'inventory',
       'purchases',
       'reorder',
@@ -201,6 +211,27 @@ const ROLES_MAP: Record<UserRole, RoleConfig> = {
   },
 };
 
+function createPosSession(
+  overrides: Partial<PosSession> = {},
+): PosSession {
+  const id =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return {
+    id,
+    label: 'Walk-in',
+    customerId: null,
+    customerName: 'Walk-in customer',
+    payment: 'Cash',
+    cart: [],
+    discount: 0,
+    ...overrides,
+  };
+}
+
+const bootstrapPosSession = createPosSession();
+
 const initialState: PharmacyState = {
   batches: [],
   prescriptions: [],
@@ -211,6 +242,8 @@ const initialState: PharmacyState = {
   auditLog: [],
   cart: [],
   discount: 0,
+  posSessions: [bootstrapPosSession],
+  activePosSessionId: bootstrapPosSession.id,
   isLoading: false,
   currentRole: 'Admin',
   fefoEnabled: true,
@@ -383,6 +416,15 @@ export const PharmacyStore = signalStore(
             (p) => p.status === 'Pending review' || p.status === 'On hold',
           ).length,
     );
+
+    const activePosSession = computed(() => {
+      const sessions = store.posSessions();
+      return (
+        sessions.find((s) => s.id === store.activePosSessionId()) ||
+        sessions[0] ||
+        createPosSession()
+      );
+    });
 
     const cartCount = computed(() =>
       store.cart().reduce((sum, item) => sum + item.qty, 0),
@@ -720,6 +762,7 @@ export const PharmacyStore = signalStore(
       totalHotZoneCapital,
       attentionCount,
       pendingRxCount,
+      activePosSession,
       cartCount,
       cartSubtotal,
       cartTotal,
@@ -801,6 +844,8 @@ export const PharmacyStore = signalStore(
       dashboard: [],
       profile: [],
       pos: ['sale:read', 'sale:create'],
+      'sales-history': ['sale:read'],
+      customers: ['customer:read'],
       inventory: ['batch:read'],
       prescriptions: ['prescription:read'],
       purchases: ['purchase:read'],
@@ -871,7 +916,11 @@ export const PharmacyStore = signalStore(
         store.liveProfile()?.branch ||
         store.userProfiles()[store.currentRole()]?.branch ||
         'Dhanmondi';
-      return raw.split('(')[0].trim() || 'Dhanmondi';
+      const cleaned = raw.split('(')[0].trim();
+      if (!cleaned || cleaned.toLowerCase() === 'downtown flagship') {
+        return 'Dhanmondi';
+      }
+      return cleaned;
     }
 
     /** Enforcing action check: toasts on deny. Mutating actions need write grants. */
@@ -978,6 +1027,7 @@ export const PharmacyStore = signalStore(
 
     function clearSession() {
       clearStoredJwt();
+      const fresh = createPosSession();
       patchState(store, {
         isAuthenticated: false,
         jwtToken: '',
@@ -986,6 +1036,11 @@ export const PharmacyStore = signalStore(
         authPermissions: [],
         liveProfile: null,
         profileActivity: [],
+        cart: [],
+        discount: 0,
+        posSessions: [fresh],
+        activePosSessionId: fresh.id,
+        lastReceipt: null,
       });
     }
 
@@ -1089,29 +1144,52 @@ export const PharmacyStore = signalStore(
       });
     }
 
+    /** Units held by other open POS sessions (soft hold across tabs). */
+    function heldByOtherSessions(): Record<number, number> {
+      const activeId = store.activePosSessionId();
+      const held: Record<number, number> = {};
+      for (const session of store.posSessions()) {
+        if (session.id === activeId) continue;
+        for (const item of session.cart) {
+          for (const a of item.alloc) {
+            held[a.batchId] = (held[a.batchId] || 0) + a.qty;
+          }
+        }
+      }
+      return held;
+    }
+
     function allocateFEFO(sku: string, qty: number): CartAllocation[] | null {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       const branch = resolveSellingBranch().toLowerCase();
+      const held = heldByOtherSessions();
       const matchingBatches = store
         .batches()
         .filter((b) => {
-          if (b.sku !== sku || b.stock <= 0) return false;
+          if (b.sku !== sku) return false;
           if (b.branch.toLowerCase() !== branch) return false;
           const exp = new Date(b.expiry);
           exp.setHours(0, 0, 0, 0);
-          return exp.getTime() >= today.getTime();
+          if (exp.getTime() < today.getTime()) return false;
+          const available = b.stock - (held[b.id] || 0);
+          return available > 0;
         })
         .sort((a, b) => a.expiry.localeCompare(b.expiry));
 
-      const totalAvail = matchingBatches.reduce((s, b) => s + b.stock, 0);
+      const totalAvail = matchingBatches.reduce(
+        (s, b) => s + Math.max(0, b.stock - (held[b.id] || 0)),
+        0,
+      );
       if (totalAvail < qty) return null;
 
       let remaining = qty;
       const alloc: CartAllocation[] = [];
       for (const b of matchingBatches) {
         if (remaining <= 0) break;
-        const take = Math.min(b.stock, remaining);
+        const available = Math.max(0, b.stock - (held[b.id] || 0));
+        if (available <= 0) continue;
+        const take = Math.min(available, remaining);
         alloc.push({
           batchId: b.id,
           batch: b.batch,
@@ -1122,6 +1200,49 @@ export const PharmacyStore = signalStore(
         remaining -= take;
       }
       return alloc;
+    }
+
+    function persistActiveSession(
+      overrides: Partial<PosSession> = {},
+      cart = store.cart(),
+      discount = store.discount(),
+    ) {
+      const activeId = store.activePosSessionId();
+      const sessions = store.posSessions().map((s) =>
+        s.id === activeId
+          ? {
+              ...s,
+              cart,
+              discount,
+              ...overrides,
+            }
+          : s,
+      );
+      patchState(store, {posSessions: sessions});
+      return sessions.find((s) => s.id === activeId) || null;
+    }
+
+    let holdSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function scheduleHoldSync() {
+      if (holdSyncTimer) clearTimeout(holdSyncTimer);
+      holdSyncTimer = setTimeout(() => syncActiveHolds(), 300);
+    }
+
+    function syncActiveHolds() {
+      const session =
+        store.posSessions().find((s) => s.id === store.activePosSessionId()) ||
+        null;
+      if (!session) return;
+      const lines = session.cart.flatMap((item) => item.alloc);
+      api.upsertPosHolds(session.id, lines, session.customerId).subscribe({
+        next: () => {
+          persistActiveSession({holdSyncedAt: new Date().toISOString()});
+        },
+        error: (err: Error) => {
+          showToast('Stock hold failed', err.message, 'warn');
+        },
+      });
     }
 
     function parsePrescriptionRequirements(rx: PrescriptionItem): PrescriptionLineRequirement[] {
@@ -1511,7 +1632,91 @@ export const PharmacyStore = signalStore(
       },
 
       setDiscount(discount: number) {
-        patchState(store, {discount: Math.max(0, discount)});
+        const next = Math.max(0, discount);
+        patchState(store, {discount: next});
+        persistActiveSession({}, store.cart(), next);
+      },
+
+      openPosSession(customerName = 'Walk-in customer', customerId: number | null = null) {
+        if (store.posSessions().length >= 6) {
+          showToast(
+            'Session limit',
+            'Close a checkout tab before opening another (max 6).',
+            'warn',
+          );
+          return;
+        }
+        persistActiveSession();
+        const session = createPosSession({
+          customerName,
+          customerId,
+          label: customerName === 'Walk-in customer' ? 'Walk-in' : customerName,
+        });
+        patchState(store, {
+          posSessions: [...store.posSessions(), session],
+          activePosSessionId: session.id,
+          cart: [],
+          discount: 0,
+        });
+        scheduleHoldSync();
+        showToast('New checkout', `${session.label} tab opened.`);
+      },
+
+      switchPosSession(sessionId: string) {
+        if (sessionId === store.activePosSessionId()) return;
+        const target = store.posSessions().find((s) => s.id === sessionId);
+        if (!target) return;
+        persistActiveSession();
+        patchState(store, {
+          activePosSessionId: sessionId,
+          cart: target.cart.map((item) => ({...item, alloc: [...item.alloc]})),
+          discount: target.discount,
+        });
+      },
+
+      closePosSession(sessionId: string) {
+        const sessions = store.posSessions();
+        if (sessions.length <= 1) {
+          showToast('Cannot close', 'At least one checkout tab must stay open.', 'warn');
+          return;
+        }
+        const closing = sessions.find((s) => s.id === sessionId);
+        if (!closing) return;
+        api.clearPosHolds(sessionId).subscribe();
+        const remaining = sessions.filter((s) => s.id !== sessionId);
+        const switchingAway = sessionId === store.activePosSessionId();
+        if (switchingAway) {
+          persistActiveSession();
+        }
+        const nextActive = switchingAway
+          ? remaining[remaining.length - 1]
+          : remaining.find((s) => s.id === store.activePosSessionId()) || remaining[0];
+        patchState(store, {
+          posSessions: remaining,
+          activePosSessionId: nextActive.id,
+          cart: switchingAway
+            ? nextActive.cart.map((item) => ({...item, alloc: [...item.alloc]}))
+            : store.cart(),
+          discount: switchingAway ? nextActive.discount : store.discount(),
+        });
+        showToast('Checkout closed', `${closing.label} tab removed.`);
+      },
+
+      assignPosCustomer(customerId: number | null, customerName: string, payment?: string) {
+        const name = customerName.trim() || 'Walk-in customer';
+        const label = name === 'Walk-in customer' ? 'Walk-in' : name;
+        const session = persistActiveSession({
+          customerId,
+          customerName: name,
+          label,
+          ...(payment ? {payment} : {}),
+        });
+        scheduleHoldSync();
+        return session;
+      },
+
+      setPosPayment(payment: string) {
+        persistActiveSession({payment});
       },
 
       acknowledgeFefoNotification(batchId: number) {
@@ -1730,9 +1935,10 @@ export const PharmacyStore = signalStore(
       addToCart(sku: string) {
         if (!canPerform('sale')) return;
 
+        const held = heldByOtherSessions();
         const availableBatches = store
           .batches()
-          .filter((b) => b.sku === sku && b.stock > 0);
+          .filter((b) => b.sku === sku && b.stock - (held[b.id] || 0) > 0);
         if (!availableBatches.length) {
           showToast(
             'Out of stock',
@@ -1745,21 +1951,21 @@ export const PharmacyStore = signalStore(
         const med = availableBatches[0];
         const existing = store.cart().find((i) => i.sku === sku);
 
+        let updatedCart: CartItem[];
         if (existing) {
           const newQty = existing.qty + 1;
           const alloc = allocateFEFO(sku, newQty);
           if (!alloc) {
             showToast(
               'Stock limit reached',
-              `Cannot add more than available on hand.`,
+              `Cannot add more than available on hand (held by other checkouts).`,
               'warn',
             );
             return;
           }
-          const updatedCart = store.cart().map((item) =>
+          updatedCart = store.cart().map((item) =>
             item.sku === sku ? {...item, qty: newQty, alloc} : item,
           );
-          patchState(store, {cart: updatedCart});
         } else {
           const alloc = allocateFEFO(sku, 1);
           if (!alloc) {
@@ -1773,10 +1979,14 @@ export const PharmacyStore = signalStore(
             qty: 1,
             alloc,
           };
-          patchState(store, {cart: [...store.cart(), newItem]});
+          updatedCart = [...store.cart(), newItem];
         }
 
-        const allocDetails = store.cart().find((i) => i.sku === sku)?.alloc[0];
+        patchState(store, {cart: updatedCart});
+        persistActiveSession({}, updatedCart, store.discount());
+        scheduleHoldSync();
+
+        const allocDetails = updatedCart.find((i) => i.sku === sku)?.alloc[0];
         showToast(
           'Added to POS sale',
           `${med.medicine} · FEFO batch ${allocDetails?.batch}`,
@@ -1791,10 +2001,9 @@ export const PharmacyStore = signalStore(
         if (!existing) return;
 
         const nextQty = existing.qty + delta;
+        let updatedCart: CartItem[];
         if (nextQty <= 0) {
-          patchState(store, {
-            cart: store.cart().filter((i) => i.sku !== sku),
-          });
+          updatedCart = store.cart().filter((i) => i.sku !== sku);
           showToast('Item removed from cart');
         } else {
           const alloc = allocateFEFO(sku, nextQty);
@@ -1806,20 +2015,24 @@ export const PharmacyStore = signalStore(
             );
             return;
           }
-          patchState(store, {
-            cart: store
-              .cart()
-              .map((i) => (i.sku === sku ? {...i, qty: nextQty, alloc} : i)),
-          });
+          updatedCart = store
+            .cart()
+            .map((i) => (i.sku === sku ? {...i, qty: nextQty, alloc} : i));
         }
+        patchState(store, {cart: updatedCart});
+        persistActiveSession({}, updatedCart, store.discount());
+        scheduleHoldSync();
       },
 
       clearCart() {
+        const sessionId = store.activePosSessionId();
         patchState(store, {cart: [], discount: 0});
+        persistActiveSession({}, [], 0);
+        api.clearPosHolds(sessionId).subscribe();
         showToast('Cart cleared', 'All items removed.');
       },
 
-      completeCheckout(customer: string, payment: string) {
+      completeCheckout(customer?: string, payment?: string) {
         if (!canPerform('sale')) return;
         if (store.cart().length === 0) {
           showToast(
@@ -1830,24 +2043,51 @@ export const PharmacyStore = signalStore(
           return;
         }
 
+        const session = persistActiveSession({
+          ...(customer
+            ? {
+                customerName: customer,
+                label:
+                  customer === 'Walk-in customer' ? 'Walk-in' : customer,
+              }
+            : {}),
+          ...(payment ? {payment} : {}),
+        });
         const actor = auditActor();
+        const customerName =
+          customer || session?.customerName || 'Walk-in customer';
+        const pay = payment || session?.payment || 'Cash';
+        const holdToken = session?.id || store.activePosSessionId();
+        const customerId = session?.customerId ?? null;
+
         api
           .completeSale(
-            customer,
-            payment,
+            customerName,
+            pay,
             store.cart(),
             store.discount(),
             actor.user,
             actor.role,
             resolveSellingBranch(),
+            customerId,
+            holdToken,
           )
           .subscribe({
             next: (sale) => {
               if (sale) {
+                const remaining = store
+                  .posSessions()
+                  .filter((s) => s.id !== holdToken);
+                const nextSession =
+                  remaining.length > 0 ? remaining[0] : createPosSession();
+                const nextSessions =
+                  remaining.length > 0 ? remaining : [nextSession];
                 patchState(store, {
                   sales: [sale, ...store.sales()],
-                  cart: [],
-                  discount: 0,
+                  posSessions: nextSessions,
+                  activePosSessionId: nextSession.id,
+                  cart: nextSession.cart,
+                  discount: nextSession.discount,
                   isLoading: false,
                   lastReceipt: sale,
                 });
@@ -1861,7 +2101,7 @@ export const PharmacyStore = signalStore(
                 });
                 showToast(
                   'Sale completed successfully',
-                  `${sale.id} · ৳ ${sale.total.toFixed(2)} via ${payment}`,
+                  `${sale.id} · ৳ ${sale.total.toFixed(2)} via ${pay}`,
                   'success',
                 );
               } else {

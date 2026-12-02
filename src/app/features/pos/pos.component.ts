@@ -2,18 +2,25 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  OnInit,
   computed,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
+import {FormsModule} from '@angular/forms';
 import {PharmacyStore} from '../../core/state/pharmacy-store';
-import {BatchItem, FefoNotification} from '../../core/models/pharmacy.models';
+import {PharmacyApi} from '../../core/services/pharmacy-api';
+import {
+  BatchItem,
+  CustomerRecord,
+  FefoNotification,
+} from '../../core/models/pharmacy.models';
 import {MatIconModule} from '@angular/material/icon';
 
 @Component({
   selector: 'app-pos',
-  imports: [MatIconModule],
+  imports: [MatIconModule, FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:keydown)': 'handleKeyboardShortcuts($event)',
@@ -21,8 +28,9 @@ import {MatIconModule} from '@angular/material/icon';
   templateUrl: './pos.component.html',
   styleUrls: ['./pos.component.scss'],
 })
-export class Pos {
+export class Pos implements OnInit {
   readonly store = inject(PharmacyStore);
+  private readonly api = inject(PharmacyApi);
   readonly barcodeInputRef = viewChild<ElementRef<HTMLInputElement>>('barcodeInput');
 
   readonly posSearch = signal<string>('');
@@ -30,6 +38,14 @@ export class Pos {
   readonly showReceiptModal = signal<boolean>(false);
   readonly fefoOnlyFilter = signal<boolean>(false);
   readonly dismissedBanner = signal<boolean>(false);
+
+  readonly customers = signal<CustomerRecord[]>([]);
+  readonly customerQuery = signal('');
+  readonly showCustomerMenu = signal(false);
+  readonly showQuickCreate = signal(false);
+  readonly quickName = signal('');
+  readonly quickPhone = signal('');
+  readonly creatingCustomer = signal(false);
 
   readonly topFefoItem = computed(() => this.store.fefoNotifications()[0]);
 
@@ -50,6 +66,20 @@ export class Pos {
   readonly nearExpiryProductCount = computed(
     () => this.fefoProductSkuSet().size,
   );
+
+  readonly filteredCustomers = computed(() => {
+    const q = this.customerQuery().toLowerCase().trim();
+    const list = this.customers();
+    if (!q) return list.slice(0, 8);
+    return list
+      .filter(
+        (c) =>
+          c.fullName.toLowerCase().includes(q) ||
+          (c.phone || '').toLowerCase().includes(q) ||
+          (c.customerCode || '').toLowerCase().includes(q),
+      )
+      .slice(0, 8);
+  });
 
   readonly filteredProducts = computed(() => {
     const q = this.posSearch().toLowerCase();
@@ -78,6 +108,17 @@ export class Pos {
     });
   });
 
+  ngOnInit() {
+    this.reloadCustomers();
+  }
+
+  reloadCustomers() {
+    this.api.getCustomers('', 'Active').subscribe({
+      next: (rows) => this.customers.set(rows),
+      error: () => this.customers.set([]),
+    });
+  }
+
   getNearExpiryForSku(sku: string): FefoNotification | undefined {
     return this.fefoNotificationsMap().get(sku);
   }
@@ -98,10 +139,20 @@ export class Pos {
   }
 
   getStockForSku(sku: string): number {
+    const held: Record<number, number> = {};
+    const activeId = this.store.activePosSessionId();
+    for (const session of this.store.posSessions()) {
+      if (session.id === activeId) continue;
+      for (const item of session.cart) {
+        for (const a of item.alloc) {
+          held[a.batchId] = (held[a.batchId] || 0) + a.qty;
+        }
+      }
+    }
     return this.store
       .batches()
       .filter((b) => b.sku === sku)
-      .reduce((s, b) => s + b.stock, 0);
+      .reduce((s, b) => s + Math.max(0, b.stock - (held[b.id] || 0)), 0);
   }
 
   onBarcodeScan(code: string) {
@@ -150,5 +201,68 @@ export class Pos {
 
   printReceipt() {
     window.print();
+  }
+
+  selectWalkIn() {
+    this.store.assignPosCustomer(null, 'Walk-in customer');
+    this.customerQuery.set('');
+    this.showCustomerMenu.set(false);
+  }
+
+  selectCustomer(c: CustomerRecord) {
+    this.store.assignPosCustomer(c.id, c.fullName);
+    this.customerQuery.set('');
+    this.showCustomerMenu.set(false);
+  }
+
+  onPaymentChange(value: string) {
+    this.store.setPosPayment(value);
+  }
+
+  completeSale() {
+    const session = this.store.activePosSession();
+    this.store.completeCheckout(
+      session?.customerName || 'Walk-in customer',
+      session?.payment || 'Cash',
+    );
+  }
+
+  openQuickCreate() {
+    this.quickName.set(this.customerQuery().trim());
+    this.quickPhone.set('');
+    this.showQuickCreate.set(true);
+    this.showCustomerMenu.set(false);
+  }
+
+  submitQuickCreate() {
+    const name = this.quickName().trim();
+    if (!name) {
+      this.store.showToast('Name required', 'Enter a customer name.', 'warn');
+      return;
+    }
+    this.creatingCustomer.set(true);
+    this.api
+      .createCustomer({
+        fullName: name,
+        phone: this.quickPhone().trim() || undefined,
+        status: 'Active',
+      })
+      .subscribe({
+        next: (created) => {
+          this.customers.set(
+            [...this.customers(), created].sort((a, b) =>
+              a.fullName.localeCompare(b.fullName),
+            ),
+          );
+          this.store.assignPosCustomer(created.id, created.fullName);
+          this.showQuickCreate.set(false);
+          this.creatingCustomer.set(false);
+          this.store.showToast('Customer created', created.fullName, 'success');
+        },
+        error: (err: Error) => {
+          this.creatingCustomer.set(false);
+          this.store.showToast('Create failed', err.message, 'error');
+        },
+      });
   }
 }

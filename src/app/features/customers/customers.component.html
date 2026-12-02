@@ -1,0 +1,174 @@
+<div class="space-y-6">
+  <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900">Customers</h1>
+      <p class="text-xs text-slate-500 mt-0.5">
+        Customer master for multi-customer POS checkout and sales history.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg px-3 py-2"
+        (click)="reload()"
+      >
+        <mat-icon class="text-sm w-3.5 h-3.5">refresh</mat-icon>
+        Refresh
+      </button>
+      @if (store.checkPermission('customer:create')) {
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg px-3.5 py-2 shadow-xs"
+          (click)="openCreate()"
+        >
+          <mat-icon class="text-sm w-4 h-4">add</mat-icon>
+          New customer
+        </button>
+      }
+    </div>
+  </header>
+
+  <section class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+    <div class="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h2 class="text-sm font-bold text-slate-900">Customer directory</h2>
+        <p class="text-[11px] text-slate-500">{{ customers().length }} records</p>
+      </div>
+      <div class="relative w-full sm:w-64">
+        <mat-icon class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-base w-4 h-4">
+          search
+        </mat-icon>
+        <input
+          type="search"
+          [(ngModel)]="searchTerm"
+          (keyup.enter)="reload()"
+          placeholder="Search name, phone…"
+          class="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+        />
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr class="bg-slate-50 text-[10px] text-slate-500 uppercase font-bold border-b border-slate-200">
+            <th class="py-2.5 px-4">Code</th>
+            <th class="py-2.5 px-4">Name</th>
+            <th class="py-2.5 px-4">Phone</th>
+            <th class="py-2.5 px-4">Email</th>
+            <th class="py-2.5 px-4">Status</th>
+            <th class="py-2.5 px-4 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 text-slate-700">
+          @if (loading()) {
+            <tr>
+              <td colspan="6" class="py-8 px-4 text-center text-slate-400">Loading…</td>
+            </tr>
+          } @else if (customers().length === 0) {
+            <tr>
+              <td colspan="6" class="py-10 px-4 text-center text-slate-400">
+                No customers yet.
+              </td>
+            </tr>
+          } @else {
+            @for (c of customers(); track c.id) {
+              <tr class="hover:bg-slate-50/70 transition-colors">
+                <td class="py-3 px-4 font-mono font-semibold text-slate-900">{{ c.customerCode }}</td>
+                <td class="py-3 px-4 font-semibold text-slate-900">{{ c.fullName }}</td>
+                <td class="py-3 px-4 font-mono text-slate-600">{{ c.phone || '—' }}</td>
+                <td class="py-3 px-4 text-slate-600">{{ c.email || '—' }}</td>
+                <td class="py-3 px-4">
+                  <span
+                    class="inline-flex items-center gap-1.5 text-[11px] font-semibold"
+                    [class.text-emerald-700]="c.status === 'Active'"
+                    [class.text-slate-500]="c.status !== 'Active'"
+                  >
+                    <span
+                      class="w-1.5 h-1.5 rounded-full"
+                      [class.bg-emerald-500]="c.status === 'Active'"
+                      [class.bg-slate-400]="c.status !== 'Active'"
+                    ></span>
+                    {{ c.status }}
+                  </span>
+                </td>
+                <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
+                  @if (store.checkPermission('customer:update')) {
+                    <button
+                      type="button"
+                      (click)="openEdit(c)"
+                      class="px-2.5 py-1 text-xs border border-slate-200 hover:bg-slate-100 rounded-md font-semibold"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      (click)="remove(c)"
+                      class="px-2.5 py-1 text-xs border border-slate-200 hover:bg-rose-50 text-rose-600 rounded-md font-semibold"
+                    >
+                      Deactivate
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  @if (formOpen()) {
+    <div class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" (click)="closeForm()">
+      <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200" (click)="$event.stopPropagation()">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-900">
+            {{ editingId() ? 'Edit customer' : 'New customer' }}
+          </h3>
+          <button type="button" (click)="closeForm()" class="text-slate-400 hover:text-slate-700">✕</button>
+        </div>
+        <div class="p-5 space-y-3 text-xs">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Full name *</label>
+            <input [(ngModel)]="form.fullName" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-teal-600" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Phone</label>
+            <input [(ngModel)]="form.phone" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-teal-600" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Email</label>
+            <input [(ngModel)]="form.email" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-teal-600" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Address</label>
+            <input [(ngModel)]="form.address" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-teal-600" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Status</label>
+            <select [(ngModel)]="form.status" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-teal-600">
+              @for (s of statuses; track s) {
+                <option [value]="s">{{ s }}</option>
+              }
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Notes</label>
+            <textarea [(ngModel)]="form.notes" rows="2" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-teal-600"></textarea>
+          </div>
+        </div>
+        <div class="px-5 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
+          <button type="button" (click)="closeForm()" class="px-3 py-1.5 text-xs font-semibold text-slate-600">Cancel</button>
+          <button
+            type="button"
+            [disabled]="saving()"
+            (click)="save()"
+            class="px-4 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold disabled:opacity-50"
+          >
+            {{ saving() ? 'Saving…' : 'Save' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

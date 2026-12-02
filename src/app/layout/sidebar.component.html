@@ -56,6 +56,30 @@
               </a>
             }
 
+            @if (store.canAccessPage('sales-history')) {
+              <a
+                routerLink="/sales-history"
+                routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
+                (click)="onNavigate()"
+                class="flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
+              >
+                <mat-icon class="text-lg leading-none w-4 h-4">receipt_long</mat-icon>
+                <span>Sales history</span>
+              </a>
+            }
+
+            @if (store.canAccessPage('customers')) {
+              <a
+                routerLink="/customers"
+                routerLinkActive="!bg-[#0A2623] !text-white font-semibold shadow-xs"
+                (click)="onNavigate()"
+                class="flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-colors"
+              >
+                <mat-icon class="text-lg leading-none w-4 h-4">group</mat-icon>
+                <span>Customers</span>
+              </a>
+            }
+
             @if (store.canAccessPage('inventory')) {
               <a
                 routerLink="/inventory"
